@@ -106,7 +106,7 @@ class ClaimEngine(
     }
 
     private suspend fun claimGog(offer: FreeOffer): Boolean {
-        val cookies = vault.loadCookies("gog")
+        val cookies = vault.loadCookies("gog", "www.gog.com")
         val result = gog.claim(offer, cookies)
         if (result.isSuccess) {
             log(offer, "CLAIMED", result.getOrNull())
@@ -121,7 +121,7 @@ class ClaimEngine(
 
     private suspend fun claimSteam(offer: FreeOffer): SteamResult {
         val subId = offer.packageId ?: steamSubId(offer.url)
-        val cookies = vault.loadCookies("steam")
+        val cookies = vault.loadCookies("steam", "store.steampowered.com")
         if (subId == null || cookies.isEmpty()) {
             val detail = when {
                 cookies.isEmpty() -> "Sign in to Steam, then complete the claim in the browser"
