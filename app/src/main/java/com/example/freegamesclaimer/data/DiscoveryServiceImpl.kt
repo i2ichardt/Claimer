@@ -63,15 +63,11 @@ class DiscoveryServiceImpl : DiscoveryService {
                         "entry" -> { title = ""; externalId = ""; claimUrl = ""; imageUrl = "" }
                         "title" -> title = parser.nextText().trim()
                         "id" -> externalId = parser.nextText().trim()
-                        "content", "summary" -> {
-                            val markup = parser.nextText()
-                            val marker = "src=\""
-                            val start = markup.indexOf(marker)
-                            if (start >= 0) {
-                                val valueStart = start + marker.length
-                                val valueEnd = markup.indexOf("\"", valueStart)
-                                if (valueEnd > valueStart) imageUrl = markup.substring(valueStart, valueEnd)
-                            }
+                        // Atom XHTML content is nested markup, so inspect its image element
+                        // instead of calling nextText() on the content node.
+                        "img" -> {
+                            val candidate = parser.getAttributeValue(null, "src")
+                            if (!candidate.isNullOrBlank()) imageUrl = candidate
                         }
                         "thumbnail", "image" -> {
                             val candidate = parser.getAttributeValue(null, "url") ?: parser.getAttributeValue(null, "href")
