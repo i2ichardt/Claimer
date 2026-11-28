@@ -26,6 +26,10 @@ object WorkScheduler {
 
     fun runNow(context: Context) {
         val request = OneTimeWorkRequestBuilder<ClaimWorker>().build()
-        WorkManager.getInstance(context).enqueue(request)
+        WorkManager.getInstance(context).enqueueUniqueWork(
+            "free_games_claim_now",
+            ExistingWorkPolicy.KEEP,
+            request
+        )
     }
 }
