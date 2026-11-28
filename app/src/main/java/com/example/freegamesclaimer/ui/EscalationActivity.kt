@@ -263,7 +263,7 @@ class EscalationActivity : ComponentActivity() {
               function label(node){ return (node.innerText || node.getAttribute('aria-label') || '').replace(/\s+/g, ' ').trim().toLowerCase(); }
               for (var own = 0; own < nodes.length; own++) {
                 var ownedLabel = label(nodes[own]);
-                if (ownedLabel === 'in library' || ownedLabel === 'owned' || ownedLabel === 'play now') return 'OWNED';
+                if (ownedLabel === 'in library' || ownedLabel === 'owned') return 'OWNED';
               }
               var order = ['add to library'];
               for (var i = 0; i < nodes.length; i++) {
