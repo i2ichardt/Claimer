@@ -227,6 +227,8 @@ fun MainScreen() {
                             Intent(context, EscalationActivity::class.java).apply {
                                 putExtra(EscalationActivity.EXTRA_STORE, action.store)
                                 putExtra(EscalationActivity.EXTRA_URL, action.url)
+                                putExtra(EscalationActivity.EXTRA_TITLE, action.title)
+                                putStringArrayListExtra(EscalationActivity.EXTRA_IDS, arrayListOf(action.offerId))
                             }
                         )
                     }
