@@ -207,7 +207,7 @@ internal fun GameArt(url: String?, title: String, modifier: Modifier = Modifier)
                     .build(),
                 contentDescription = title,
                 contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxWidth().height(120.dp).then(modifier)
+                modifier = Modifier.matchParentSize()
             )
         }
     }
