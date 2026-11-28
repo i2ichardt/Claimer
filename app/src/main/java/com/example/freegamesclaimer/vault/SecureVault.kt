@@ -23,7 +23,9 @@ class SecureVault(context: Context) {
     }
 
     fun saveCookies(storeId: String, cookies: Map<String, String>) {
-        val json = JSONObject()
+        val json = runCatching {
+            JSONObject(prefs.getString("cookies_$storeId", null) ?: "{}")
+        }.getOrElse { JSONObject() }
         cookies.forEach { (key, value) -> json.put(key, value) }
         prefs.edit().putString("cookies_$storeId", json.toString())
             .putLong("saved_$storeId", System.currentTimeMillis()).apply()
