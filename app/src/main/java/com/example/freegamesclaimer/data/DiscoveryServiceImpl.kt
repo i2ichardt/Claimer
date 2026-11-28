@@ -73,9 +73,10 @@ class DiscoveryServiceImpl : DiscoveryService {
                     val host = runCatching { java.net.URL(claimUrl).host.lowercase() }.getOrDefault("")
                     if (title.isNotBlank() && host == "luna.amazon.com" && claimUrl.contains("/claims/")) {
                         val stableId = externalId.ifBlank { claimUrl }
+                        val cleanTitle = title.substringAfter(" - ", title).trim()
                         found.add(FreeOffer(
                             id = "prime-" + stableId.hashCode().toUInt().toString(16),
-                            title = title,
+                            title = cleanTitle,
                             store = "prime",
                             url = claimUrl,
                             free = true,
