@@ -420,7 +420,7 @@ private fun OffersTab(
                                 modifier = Modifier
                                     .clip(RoundedCornerShape(14.dp))
                                     .background(Brush.horizontalGradient(listOf(Color(0xFF34D399), Color(0xFF22D3EE))))
-                                    .clickable(enabled = !owned) { onOpen(PendingAction(featured.store, featured.title, featured.url)) }
+                                    .clickable(enabled = !owned) { onOpen(PendingAction(featured.store, featured.title, featured.url, featured.id)) }
                                     .padding(horizontal = 16.dp, vertical = 8.dp)
                             )
                         }
@@ -430,7 +430,20 @@ private fun OffersTab(
         } else {
             item {
                 SectionTitle("Free")
-                Text("No free games yet. Find free checks Epic, Steam, and GOG.", color = Muted, fontSize = 13.sp)
+                Text("No free games yet. Find free checks Epic, Steam, GOG, and Prime Gaming.", color = Muted, fontSize = 13.sp)
+            }
+        }
+        if (free.size > 1) {
+            item {
+                SectionTitle(
+                    if (storeFilter == "all") "More free games" else "More ${ClaimNotifier.storeLabel(storeFilter)} games",
+                    badge = (free.size - 1).toString()
+                )
+            }
+            itemsIndexed(free.drop(1), key = { _, offer -> "free-${offer.store}-${offer.id}" }) { _, offer ->
+                SaleRow(offer, isOwned(offer)) {
+                    if (!isOwned(offer)) onOpen(PendingAction(offer.store, offer.title, offer.url, offer.id))
+                }
             }
         }
         if (deals.isNotEmpty()) {
