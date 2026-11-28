@@ -41,7 +41,7 @@ class EscalationActivity : ComponentActivity() {
     private var stores = listOf<String>()
     private var offerIds = listOf<String>()
     private var mainPage: WebView? = null
-    private var status by mutableStateOf("Pressing Get, then Add to Library.")
+    private var status by mutableStateOf("Complete the store claim. Only the safe library step may be automated.")
 
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -199,7 +199,6 @@ class EscalationActivity : ComponentActivity() {
             }
             else -> {
                 attempts++
-                if (statusLine.startsWith("CLICKED:get")) status = "Clicked Get for $title"
                 handler.postDelayed({ tick(view, gen) }, 1200)
             }
         }
@@ -270,7 +269,7 @@ class EscalationActivity : ComponentActivity() {
                 var ownedLabel = label(nodes[own]);
                 if (ownedLabel === 'in library' || ownedLabel === 'owned' || ownedLabel === 'play now') return 'OWNED';
               }
-              var order = ['add to library', 'get for free', 'get'];
+              var order = ['add to library'];
               for (var i = 0; i < nodes.length; i++) {
                 var text = label(nodes[i]);
                 if (text) seen.push(text);
