@@ -32,6 +32,9 @@ class ClaimEngine(
         val offers = discovery.discoverOffers().filter { it.free && isOfficialStoreUrl(it.url) }
         repo.saveOffers(offers)
         repo.savePending(emptyList())
+        val giveaways = offers.filter { it.store == "epic" && (it.worthUsd ?: 0.0) > 0.0 }
+        val paid = repo.sales().filter { !it.free }
+        repo.saveSales((giveaways + paid).distinctBy { it.url })
         return offers
     }
 
@@ -45,7 +48,8 @@ class ClaimEngine(
         if (freeFromSales.isNotEmpty()) {
             repo.saveOffers((repo.offers() + freeFromSales).distinctBy { "${it.store}:${it.title.lowercase()}" })
         }
-        repo.saveSales(sales)
+        val giveaways = repo.offers().filter { it.store == "epic" && it.free && (it.worthUsd ?: 0.0) > 0.0 }
+        repo.saveSales((giveaways + sales).distinctBy { it.url })
         return sales
     }
 
@@ -62,7 +66,7 @@ class ClaimEngine(
                 continue
             }
             val offer = raw
-            if (repo.alreadyClaimed(offer.id)) {
+            if (repo.alreadyClaimed(offer.id, offer.title, offer.store)) {
                 skipped++
                 continue
             }
@@ -81,8 +85,7 @@ class ClaimEngine(
                 }
                 "epic" -> {
                     escalated++
-                    log(offer, "NEEDS_BROWSER", "The Get button is pressed for you unless a captcha appears")
-                    escalations.add(PendingAction("epic", offer.title, offer.url.ifBlank { "https://store.epicgames.com/free-games" }))
+                    escalations.add(PendingAction("epic", offer.title, offer.url))
                 }
                 "prime" -> {
                     escalated++

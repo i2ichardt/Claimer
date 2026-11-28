@@ -8,13 +8,15 @@ import java.net.URLEncoder
 
 fun isOfficialStoreUrl(url: String): Boolean {
     val host = hostOf(url)
-    return host == "store.epicgames.com" ||
-        host == "www.epicgames.com" ||
-        host == "store.steampowered.com" ||
-        host == "www.gog.com" ||
-        host == "gog.com" ||
-        host == "luna.amazon.com" ||
-        host == "gaming.amazon.com"
+    return when (host) {
+        "store.epicgames.com" -> {
+            val slug = url.substringAfter("/en-US/p/", "")
+            slug.isNotBlank() && !slug.matches(Regex("[0-9a-f]{20,}.*"))
+        }
+        "store.steampowered.com" -> Regex("/app/\\d+").containsMatchIn(url)
+        "www.gog.com", "gog.com" -> url.contains("/game/")
+        else -> false
+    }
 }
 
 fun cleanGiveawayTitle(raw: String): String {

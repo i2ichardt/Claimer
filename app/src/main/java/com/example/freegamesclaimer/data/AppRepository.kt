@@ -93,8 +93,13 @@ class AppRepository(context: Context) {
         }
     }
 
-    fun alreadyClaimed(offerId: String): Boolean =
-        logs().any { it.offerId == offerId && it.outcome == "CLAIMED" }
+    fun alreadyClaimed(offerId: String, title: String = "", store: String = ""): Boolean =
+        logs().any {
+            it.outcome == "CLAIMED" && (
+                it.offerId == offerId ||
+                    (title.isNotBlank() && it.store == store && it.title.equals(title, ignoreCase = true))
+                )
+        }
 
     fun addKey(key: ExternalKey) = synchronized(lock) {
         val current = keys().toMutableList()
@@ -153,18 +158,38 @@ class AppRepository(context: Context) {
     fun keepOfficialOnly() = synchronized(lock) {
         saveOffers(offers().filter { officialStore(it.url) })
         savePending(pending().filter { officialStore(it.url) })
+        val kept = logs().filter { officialStore(it.url.orEmpty()) }
+        write("logs.json", JSONArray().apply {
+            kept.forEach { e ->
+                put(JSONObject().apply {
+                    put("id", e.id)
+                    put("offerId", e.offerId)
+                    put("title", e.title)
+                    put("store", e.store)
+                    put("timestamp", e.timestamp)
+                    put("outcome", e.outcome)
+                    put("detail", e.detail ?: JSONObject.NULL)
+                    put("url", e.url ?: JSONObject.NULL)
+                })
+            }
+        }.toString())
     }
 
     private fun officialStore(url: String): Boolean {
         val host = try {
             java.net.URI(url).host?.lowercase().orEmpty()
         } catch (_: Exception) {
-            ""
+            return false
         }
-        if (host == "store.epicgames.com") return url.contains("/p/")
-        if (host == "store.steampowered.com") return url.contains("/app/")
-        if (host == "www.gog.com") return url.contains("/game/")
-        return false
+        return when (host) {
+            "store.epicgames.com" -> {
+                val slug = url.substringAfter("/en-US/p/", "")
+                slug.isNotBlank() && !slug.matches(Regex("[0-9a-f]{20,}.*"))
+            }
+            "store.steampowered.com" -> Regex("/app/\\d+").containsMatchIn(url)
+            "www.gog.com" -> url.contains("/game/")
+            else -> false
+        }
     }
 
     private fun encodeOffers(offers: List<FreeOffer>): String = JSONArray().apply {

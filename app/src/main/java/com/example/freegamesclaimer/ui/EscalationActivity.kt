@@ -6,7 +6,6 @@ import android.os.Handler
 import android.os.Looper
 import android.view.ViewGroup
 import android.webkit.CookieManager
-import android.webkit.JavascriptInterface
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
@@ -22,107 +21,93 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Text
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.example.freegamesclaimer.AppGraph
-import com.example.freegamesclaimer.notification.ClaimNotifier
-import com.example.freegamesclaimer.ui.theme.FreeGamesClaimerTheme
+import com.example.freegamesclaimer.data.ClaimLogEntry
+import com.example.freegamesclaimer.update.ClaimReport
 
-/**
- * Official store checkout. Epic's Get button opens a second window; that window
- * is kept on screen so the confirm dialog is usable, and the free button is
- * clicked until a captcha appears.
- */
+/** Presses Get, then Add to Library, on the official store page. */
 class EscalationActivity : ComponentActivity() {
     private val handler = Handler(Looper.getMainLooper())
     private val pages = mutableListOf<WebView>()
+    private var generation = 0
+    private var attempts = 0
+    private var queueIndex = 0
+    private var urls = listOf<String>()
+    private var titles = listOf<String>()
+    private var stores = listOf<String>()
+    private var mainPage: WebView? = null
+    private var status by mutableStateOf("Pressing Get, then Add to Library.")
 
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         AppGraph.init(this)
         val storeId = intent.getStringExtra(EXTRA_STORE) ?: "epic"
-        val url = intent.getStringExtra(EXTRA_URL) ?: "https://store.epicgames.com/free-games"
+        urls = intent.getStringArrayListExtra(EXTRA_URLS)
+            ?: listOf(intent.getStringExtra(EXTRA_URL) ?: "https://store.epicgames.com/en-US/free-games")
+        titles = intent.getStringArrayListExtra(EXTRA_TITLES)
+            ?: listOf(intent.getStringExtra(EXTRA_TITLE) ?: "Free game")
+        stores = intent.getStringArrayListExtra(EXTRA_STORES) ?: List(urls.size) { storeId }
         setContent {
-            FreeGamesClaimerTheme {
-                val label = remember(storeId) { ClaimNotifier.storeLabel(storeId) }
-                var status by remember { mutableStateOf("Pressing the free button unless a captcha shows.") }
-                Column(Modifier.fillMaxSize()) {
-                    Text(status, modifier = Modifier.padding(16.dp))
-                    Button(
-                        onClick = {
-                            saveCookies(storeId, url)
-                            finish()
-                        },
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp)
-                    ) { Text("Save session and close") }
-                    AndroidView(
-                        modifier = Modifier.fillMaxSize(),
-                        factory = { context ->
-                            val root = FrameLayout(context)
-                            val popupHost = FrameLayout(context)
-                            val bridge = object {
-                                @JavascriptInterface
-                                fun onCaptcha() {
-                                    handler.post { status = "Captcha on screen. Finish that yourself." }
-                                }
-                            }
-                            val chrome = object : WebChromeClient() {
-                                override fun onCreateWindow(
-                                    view: WebView,
-                                    isDialog: Boolean,
-                                    isUserGesture: Boolean,
-                                    resultMsg: android.os.Message
-                                ): Boolean {
-                                    val popup = buildPage(bridge, this)
-                                    val transport = resultMsg.obj as WebView.WebViewTransport
-                                    transport.webView = popup
-                                    resultMsg.sendToTarget()
-                                    popupHost.addView(
-                                        popup,
-                                        FrameLayout.LayoutParams(
-                                            ViewGroup.LayoutParams.MATCH_PARENT,
-                                            ViewGroup.LayoutParams.MATCH_PARENT
-                                        )
+            Column(Modifier.fillMaxSize()) {
+                Text(status, modifier = Modifier.padding(16.dp))
+                Button(
+                    onClick = {
+                        saveCookies(stores.getOrElse(queueIndex) { storeId }, urls.getOrElse(queueIndex) { "" })
+                        finish()
+                    },
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp)
+                ) { Text("Save session and close") }
+                AndroidView(
+                    modifier = Modifier.fillMaxSize(),
+                    factory = { context ->
+                        val root = FrameLayout(context)
+                        val popupHost = FrameLayout(context)
+                        val chrome = object : WebChromeClient() {
+                            override fun onCreateWindow(
+                                view: WebView,
+                                isDialog: Boolean,
+                                isUserGesture: Boolean,
+                                resultMsg: android.os.Message
+                            ): Boolean {
+                                val popup = buildPage(this)
+                                val transport = resultMsg.obj as WebView.WebViewTransport
+                                transport.webView = popup
+                                resultMsg.sendToTarget()
+                                popupHost.addView(
+                                    popup,
+                                    FrameLayout.LayoutParams(
+                                        ViewGroup.LayoutParams.MATCH_PARENT,
+                                        ViewGroup.LayoutParams.MATCH_PARENT
                                     )
-                                    return true
-                                }
-
-                                override fun onCloseWindow(window: WebView) {
-                                    popupHost.removeView(window)
-                                    pages.remove(window)
-                                    window.destroy()
-                                }
+                                )
+                                return true
                             }
-                            val main = buildPage(bridge, chrome)
-                            root.addView(
-                                main,
-                                FrameLayout.LayoutParams(
-                                    ViewGroup.LayoutParams.MATCH_PARENT,
-                                    ViewGroup.LayoutParams.MATCH_PARENT
-                                )
-                            )
-                            root.addView(
-                                popupHost,
-                                FrameLayout.LayoutParams(
-                                    ViewGroup.LayoutParams.MATCH_PARENT,
-                                    ViewGroup.LayoutParams.MATCH_PARENT
-                                )
-                            )
-                            main.loadUrl(url)
-                            root
+
+                            override fun onCloseWindow(window: WebView) {
+                                popupHost.removeView(window)
+                                pages.remove(window)
+                                window.destroy()
+                            }
                         }
-                    )
-                }
+                        val main = buildPage(chrome)
+                        mainPage = main
+                        root.addView(main, FrameLayout.LayoutParams(MATCH, MATCH))
+                        root.addView(popupHost, FrameLayout.LayoutParams(MATCH, MATCH))
+                        main.loadUrl(urls.first())
+                        root
+                    }
+                )
             }
         }
     }
 
     @SuppressLint("SetJavaScriptEnabled")
-    private fun buildPage(bridge: Any, chrome: WebChromeClient): WebView {
+    private fun buildPage(chrome: WebChromeClient): WebView {
         return WebView(this).apply {
             settings.javaScriptEnabled = true
             settings.domStorageEnabled = true
@@ -131,7 +116,6 @@ class EscalationActivity : ComponentActivity() {
             settings.userAgentString = CHROME_MOBILE
             CookieManager.getInstance().setAcceptCookie(true)
             CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
-            addJavascriptInterface(bridge, "Claimer")
             webChromeClient = chrome
             webViewClient = object : WebViewClient() {
                 override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
@@ -139,35 +123,84 @@ class EscalationActivity : ComponentActivity() {
                     return true
                 }
 
-                override fun onPageFinished(view: WebView?, url: String?) {
-                    super.onPageFinished(view, url)
-                    scheduleClicks(view)
+                override fun onPageFinished(view: WebView?, finishedUrl: String?) {
+                    super.onPageFinished(view, finishedUrl)
+                    if (view != null) arm(view)
                 }
             }
             pages.add(this)
         }
     }
 
-    private fun scheduleClicks(view: WebView?) {
-        if (view == null) return
-        repeat(6) { attempt ->
-            handler.postDelayed({
-                if (view.parent != null || pages.contains(view)) {
-                    view.evaluateJavascript(CLICK_FREE_BUTTON, null)
-                }
-            }, 800L + attempt * 1500L)
+    private fun arm(view: WebView) {
+        val gen = ++generation
+        attempts = 0
+        handler.postDelayed({ tick(view, gen) }, 900)
+    }
+
+    private fun tick(view: WebView, gen: Int) {
+        if (gen != generation || view.parent == null && !pages.contains(view)) return
+        view.evaluateJavascript(CLICK_SCRIPT) { raw ->
+            if (gen != generation) return@evaluateJavascript
+            val statusLine = raw?.trim()?.trim('"')?.replace("\\\"", "\"") ?: "WAITING"
+            handle(view, gen, statusLine)
         }
+    }
+
+    private fun handle(view: WebView, gen: Int, statusLine: String) {
+        val title = titles.getOrElse(queueIndex) { "Free game" }
+        val url = urls.getOrElse(queueIndex) { "" }
+        val store = stores.getOrElse(queueIndex) { "epic" }
+        when {
+            statusLine.startsWith("OWNED") -> {
+                status = "$title is already in the library."
+                AppGraph.repo.addLog(
+                    ClaimLogEntry(0L, url, title, store, System.currentTimeMillis(), "CLAIMED", "In library", url)
+                )
+                advance()
+            }
+            statusLine.startsWith("CAPTCHA") -> {
+                status = "Captcha on $title. Finish it, then claim again."
+                ClaimReport.append(this, title, url, statusLine)
+            }
+            statusLine.startsWith("CLICKED:add to library") -> {
+                status = "Clicked Add to Library for $title"
+                attempts++
+                handler.postDelayed({ tick(view, gen) }, 1500)
+            }
+            attempts >= 8 -> {
+                status = "Stopped on $title. The error log has the page details."
+                ClaimReport.append(this, title, url, "timeout $statusLine")
+                AppGraph.repo.addLog(
+                    ClaimLogEntry(0L, url, title, store, System.currentTimeMillis(), "FAILED", statusLine, url)
+                )
+                advance()
+            }
+            else -> {
+                attempts++
+                if (statusLine.startsWith("CLICKED:get")) status = "Clicked Get for $title"
+                handler.postDelayed({ tick(view, gen) }, 1200)
+            }
+        }
+    }
+
+    private fun advance() {
+        queueIndex++
+        if (queueIndex >= urls.size) {
+            status = "Finished the free games in this run."
+            return
+        }
+        generation++
+        status = "Opening ${titles.getOrElse(queueIndex) { "the next game" }}"
+        mainPage?.loadUrl(urls[queueIndex])
     }
 
     private fun saveCookies(storeId: String, url: String) {
         val raw = CookieManager.getInstance().getCookie(url).orEmpty()
-        val map = raw.split(';')
-            .map { it.trim() }
-            .filter { it.contains('=') }
-            .associate {
-                val parts = it.split('=', limit = 2)
-                parts[0] to parts.getOrElse(1) { "" }
-            }
+        val map = raw.split(';').map { it.trim() }.filter { it.contains('=') }.associate {
+            val parts = it.split('=', limit = 2)
+            parts[0] to parts.getOrElse(1) { "" }
+        }
         if (map.isNotEmpty()) AppGraph.vault.saveCookies(storeId, map)
     }
 
@@ -181,27 +214,38 @@ class EscalationActivity : ComponentActivity() {
     companion object {
         const val EXTRA_STORE = "store"
         const val EXTRA_URL = "url"
+        const val EXTRA_TITLE = "title"
+        const val EXTRA_URLS = "urls"
+        const val EXTRA_TITLES = "titles"
+        const val EXTRA_STORES = "stores"
+        private const val MATCH = ViewGroup.LayoutParams.MATCH_PARENT
         private const val CHROME_MOBILE =
             "Mozilla/5.0 (Linux; Android 14; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36"
-        private val CLICK_FREE_BUTTON = """
+        private val CLICK_SCRIPT = """
             (function(){
-              var body = document.body ? document.body.innerHTML : '';
-              if (/hcaptcha|arkoselabs|recaptcha|captcha-widget|verify you are human/i.test(body)) {
-                if (window.Claimer) Claimer.onCaptcha();
-                return;
-              }
+              var html = document.body ? document.body.innerHTML : '';
+              var visible = document.body ? document.body.innerText.toLowerCase() : '';
+              if (visible.indexOf('in library') >= 0 || visible.indexOf('already in your library') >= 0) return 'OWNED';
+              if (/hcaptcha|arkoselabs|recaptcha|captcha-widget|verify you are human/i.test(html)) return 'CAPTCHA';
               var nodes = document.querySelectorAll('button, [role="button"]');
-              var labels = ['get', 'get for free', 'add to library', 'continue', 'place order', 'confirm', 'claim'];
+              var seen = [];
+              function label(node){ return (node.innerText || '').replace(/\s+/g, ' ').trim().toLowerCase(); }
+              var order = ['add to library', 'place order', 'continue', 'confirm', 'get for free', 'get'];
               for (var i = 0; i < nodes.length; i++) {
-                var text = (nodes[i].innerText || '').replace(/\s+/g, ' ').trim().toLowerCase();
-                if (!text || text.indexOf('buy') === 0 || text.indexOf('wishlist') >= 0) continue;
-                for (var j = 0; j < labels.length; j++) {
-                  if (text === labels[j] || text.indexOf(labels[j] + ' ') === 0) {
-                    nodes[i].click();
-                    return;
+                var text = label(nodes[i]);
+                if (text) seen.push(text);
+              }
+              for (var j = 0; j < order.length; j++) {
+                for (var k = 0; k < nodes.length; k++) {
+                  var text = label(nodes[k]);
+                  if (!text || text.indexOf('buy') === 0 || text.indexOf('wishlist') >= 0) continue;
+                  if (text === order[j] || text.indexOf(order[j] + ' ') === 0) {
+                    nodes[k].click();
+                    return 'CLICKED:' + order[j] + ' buttons=' + seen.slice(0, 8).join(' | ');
                   }
                 }
               }
+              return 'WAITING buttons=' + seen.slice(0, 8).join(' | ');
             })();
         """.trimIndent()
     }

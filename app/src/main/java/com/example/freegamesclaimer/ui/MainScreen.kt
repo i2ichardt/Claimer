@@ -10,6 +10,8 @@ import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -57,6 +59,7 @@ import com.example.freegamesclaimer.notification.ClaimNotifier
 import com.example.freegamesclaimer.worker.WorkScheduler
 import com.example.freegamesclaimer.BuildConfig
 import com.example.freegamesclaimer.update.AppUpdater
+import com.example.freegamesclaimer.update.ClaimReport
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -116,7 +119,7 @@ fun MainScreen() {
     Scaffold(
         bottomBar = {
             NavigationBar {
-                listOf("Offers", "Stores", "Activity", "Keys").forEachIndexed { index, label ->
+                listOf("Offers", "Stores", "Activity", "Keys", "Settings").forEachIndexed { index, label ->
                     NavigationBarItem(
                         selected = tab == index,
                         onClick = { tab = index },
@@ -130,30 +133,6 @@ fun MainScreen() {
         Column(Modifier.fillMaxSize().padding(padding).padding(horizontal = 16.dp)) {
             Text("Free Games Claimer", style = MaterialTheme.typography.headlineSmall)
             Text(status, style = MaterialTheme.typography.bodySmall)
-            OutlinedButton(
-                onClick = {
-                    scope.launch {
-                        busy = true
-                        status = "Checking GitHub for a newer build"
-                        try {
-                            val newer = withContext(Dispatchers.IO) { AppUpdater.findNewer(BuildConfig.VERSION_NAME) }
-                            if (newer == null) {
-                                status = "Already on ${BuildConfig.VERSION_NAME}"
-                            } else {
-                                status = "Downloading ${newer.version}"
-                                val file = withContext(Dispatchers.IO) { AppUpdater.download(context, newer.downloadUrl) }
-                                status = "Confirm the install prompt"
-                                AppUpdater.install(context, file)
-                            }
-                        } catch (e: Exception) {
-                            status = e.message ?: "Update failed"
-                        }
-                        busy = false
-                    }
-                },
-                enabled = !busy,
-                modifier = Modifier.fillMaxWidth()
-            ) { Text("Update from GitHub") }
             if (busy) {
                 Spacer(Modifier.height(8.dp))
                 LinearProgressIndicator(Modifier.fillMaxWidth())
@@ -196,26 +175,29 @@ fun MainScreen() {
                             busy = true
                             status = "Claiming free games"
                             val summary = AppGraph.engine.run(context)
+                            val actions = AppGraph.repo.pending()
                             refresh()
-                            val next = summary.firstAction
+                            val next = actions.firstOrNull()
                             status = when {
-                                next == null -> "Claimed ${summary.claimed}. Nothing else needs a tap."
-                                !AppGraph.vault.hasSession(next.store) && next.store != "steam" ->
-                                    "Sign in to ${ClaimNotifier.storeLabel(next.store)}, then open the page."
-                                else -> "Opening ${next.title}."
+                                next == null -> "Claimed ${summary.claimed}. Nothing else is free right now."
+                                !AppGraph.vault.hasSession(next.store) && next.store in setOf("gog", "epic") ->
+                                    "Sign in to ${ClaimNotifier.storeLabel(next.store)}, then claim again."
+                                else -> "Claiming ${actions.size} free game(s)."
                             }
                             busy = false
-                            if (next != null) {
-                                if (!AppGraph.vault.hasSession(next.store) && next.store in setOf("gog", "epic", "prime")) {
-                                    login = STORES.find { it.id == next.store }
-                                } else {
-                                    context.startActivity(
-                                        Intent(context, EscalationActivity::class.java).apply {
-                                            putExtra(EscalationActivity.EXTRA_STORE, next.store)
-                                            putExtra(EscalationActivity.EXTRA_URL, next.url)
-                                        }
-                                    )
-                                }
+                            if (next != null && AppGraph.vault.hasSession(next.store) || next != null && next.store == "steam") {
+                                context.startActivity(
+                                    Intent(context, EscalationActivity::class.java).apply {
+                                        putExtra(EscalationActivity.EXTRA_STORE, next.store)
+                                        putExtra(EscalationActivity.EXTRA_URL, next.url)
+                                        putExtra(EscalationActivity.EXTRA_TITLE, next.title)
+                                        putStringArrayListExtra(EscalationActivity.EXTRA_URLS, ArrayList(actions.map { it.url }))
+                                        putStringArrayListExtra(EscalationActivity.EXTRA_TITLES, ArrayList(actions.map { it.title }))
+                                        putStringArrayListExtra(EscalationActivity.EXTRA_STORES, ArrayList(actions.map { it.store }))
+                                    }
+                                )
+                            } else if (next != null) {
+                                login = STORES.find { it.id == next.store }
                             }
                         }
                     },
@@ -260,7 +242,7 @@ fun MainScreen() {
                         }
                     }
                 )
-                else -> KeysTab(keys, onAdd = { key ->
+                3 -> KeysTab(keys, onAdd = { key ->
                     AppGraph.repo.addKey(key)
                     refresh()
                 }, onCopy = { code ->
@@ -268,6 +250,35 @@ fun MainScreen() {
                     clipboard.setPrimaryClip(ClipData.newPlainText("redeem code", code))
                     status = "Code copied"
                 })
+                else -> SettingsTab(
+                    busy = busy,
+                    onUpdate = {
+                        scope.launch {
+                            busy = true
+                            status = "Checking GitHub"
+                            try {
+                                val installed = "${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})"
+                                val newer = withContext(Dispatchers.IO) { AppUpdater.findNewer(BuildConfig.VERSION_NAME) }
+                                if (newer == null) {
+                                    status = "Installed $installed. That is the latest build."
+                                } else {
+                                    status = "Installed $installed. Downloading ${newer.version}."
+                                    val file = withContext(Dispatchers.IO) { AppUpdater.download(context, newer.downloadUrl) }
+                                    status = "Confirm the install prompt for ${newer.version}."
+                                    AppUpdater.install(context, file)
+                                }
+                            } catch (e: Exception) {
+                                status = e.message ?: "Update failed"
+                            }
+                            busy = false
+                        }
+                    },
+                    onCopyLog = {
+                        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                        clipboard.setPrimaryClip(ClipData.newPlainText("claim report", ClaimReport.read(context)))
+                        status = "Error log copied"
+                    }
+                )
             }
         }
     }
@@ -354,7 +365,7 @@ private fun OffersTab(
         if (sales.isNotEmpty()) {
             item {
                 Spacer(Modifier.height(12.dp))
-                Text("On sale (not claimed)", style = MaterialTheme.typography.titleMedium)
+                Text("Sales and Epic giveaways", style = MaterialTheme.typography.titleMedium)
             }
             itemsIndexed(sales, key = { index, offer -> "sale-$index-${offer.id}" }) { _, offer ->
                 Card(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
@@ -363,7 +374,7 @@ private fun OffersTab(
                         Text(
                             listOfNotNull(
                                 ClaimNotifier.storeLabel(offer.store),
-                                offer.discountPercent?.let { "-$it%" },
+                                offer.worthUsd?.let { "normally $" + "%.2f".format(it) },
                                 offer.priceLabel
                             ).joinToString(" · "),
                             style = MaterialTheme.typography.bodySmall
@@ -418,6 +429,23 @@ private fun StoresTab(
                 style = MaterialTheme.typography.bodySmall
             )
         }
+    }
+}
+
+@Composable
+private fun SettingsTab(busy: Boolean, onUpdate: () -> Unit, onCopyLog: () -> Unit) {
+    val context = LocalContext.current
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+        Text("Installed ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})", style = MaterialTheme.typography.titleMedium)
+        Spacer(Modifier.height(8.dp))
+        Button(onClick = onUpdate, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
+            Text("Update from GitHub")
+        }
+        Spacer(Modifier.height(16.dp))
+        Text("Error log", style = MaterialTheme.typography.titleMedium)
+        Text("Copy this and paste it if a claim fails.", style = MaterialTheme.typography.bodySmall)
+        Text(ClaimReport.read(context), style = MaterialTheme.typography.bodySmall)
+        Button(onClick = onCopyLog, modifier = Modifier.padding(vertical = 8.dp)) { Text("Copy error log") }
     }
 }
 
