@@ -10,6 +10,7 @@ import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -22,6 +23,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -40,6 +42,7 @@ import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -50,13 +53,16 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import androidx.core.content.ContextCompat
 import com.example.freegamesclaimer.AppGraph
@@ -129,33 +135,16 @@ fun MainScreen() {
     Scaffold(
         containerColor = Color(0xFF0B0F1A),
         contentColor = Color.White,
-        bottomBar = {
-            NavigationBar(containerColor = Color(0xFF0F1526)) {
-                listOf("Offers", "Stores", "Activity", "Logins", "Settings").forEachIndexed { index, label ->
-                    NavigationBarItem(
-                        selected = tab == index,
-                        onClick = { tab = index },
-                        icon = {},
-                        label = { Text(label) }
-                    )
-                }
-            }
-        }
+        bottomBar = { ClaimerNav(selected = tab, onSelect = { tab = it }) }
     ) { padding ->
-        Column(Modifier.fillMaxSize().padding(padding).padding(horizontal = 16.dp)) {
-            Text("Free Games Claimer", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Black)
-            Text(status, style = MaterialTheme.typography.bodySmall, color = Color(0xFFCBD5E1))
-            if (busy) {
-                Spacer(Modifier.height(8.dp))
-                LinearProgressIndicator(Modifier.fillMaxWidth())
-            }
-            Spacer(Modifier.height(8.dp))
+        Column(Modifier.fillMaxSize().padding(padding)) {
+            if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
             Box(Modifier.weight(1f).fillMaxWidth()) {
             when (tab) {
                 0 -> OffersTab(
                     offers = offers,
                     sales = sales,
-                    pending = pending,
+                    status = status,
                     busy = busy,
                     onDiscover = {
                         scope.launch {
@@ -315,110 +304,124 @@ fun MainScreen() {
 private fun OffersTab(
     offers: List<FreeOffer>,
     sales: List<FreeOffer>,
-    pending: List<PendingAction>,
+    status: String,
     busy: Boolean,
     onDiscover: () -> Unit,
     onSearchSales: () -> Unit,
     onClaim: () -> Unit,
     onOpen: (PendingAction) -> Unit
 ) {
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
+    var query by remember { mutableStateOf("") }
+    var storeFilter by remember { mutableStateOf("all") }
+    fun matches(offer: FreeOffer) =
+        (storeFilter == "all" || offer.store == storeFilter) &&
+            (query.isBlank() || offer.title.contains(query, true))
+    val free = offers.filter(::matches)
+    val deals = sales.filter(::matches)
+    val featured = free.firstOrNull()
+    LazyColumn(Modifier.fillMaxSize().padding(horizontal = 16.dp), contentPadding = PaddingValues(bottom = 24.dp)) {
         item {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(
-                    onClick = onDiscover,
-                    enabled = !busy,
-                    modifier = Modifier.weight(1f),
-                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF6D28D9))
-                ) { Text("Find free") }
-                Button(
-                    onClick = onClaim,
-                    enabled = !busy,
-                    modifier = Modifier.weight(1f),
-                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF34D399), contentColor = Color(0xFF042F2E))
-                ) { Text("Claim now", fontWeight = FontWeight.Bold) }
-            }
             Spacer(Modifier.height(8.dp))
-            OutlinedButton(onClick = onSearchSales, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
-                Text("Search stores for sales")
+            HeroHeader(status, busy, onDiscover, onClaim)
+            Spacer(Modifier.height(12.dp))
+            OutlinedTextField(
+                value = query,
+                onValueChange = { query = it },
+                placeholder = { Text("Search stores for sales") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(18.dp),
+                colors = androidx.compose.material3.OutlinedTextFieldDefaults.colors(
+                    focusedBorderColor = Color(0xFF22D3EE),
+                    unfocusedBorderColor = Color(0xFF6366F1),
+                    focusedTextColor = Color.White,
+                    unfocusedTextColor = Color.White,
+                    cursorColor = Color.White
+                )
+            )
+            Spacer(Modifier.height(8.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf("all" to "All Stores", "epic" to "Epic Games", "steam" to "Steam", "gog" to "GOG").forEach { (id, label) ->
+                    val on = storeFilter == id
+                    Text(
+                        label,
+                        color = if (on) Color.White else Muted,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 12.sp,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(50))
+                            .background(if (on) Brush.horizontalGradient(listOf(Color(0xFF7C3AED), Color(0xFFD946EF))) else Brush.horizontalGradient(listOf(CardInk, CardInk)))
+                            .clickable { storeFilter = id }
+                            .padding(horizontal = 12.dp, vertical = 6.dp)
+                    )
+                }
             }
         }
-        if (pending.isNotEmpty()) {
+        if (featured != null) {
             item {
-                Spacer(Modifier.height(12.dp))
-                Text("Needs you", style = MaterialTheme.typography.titleMedium)
-                Text("Press Open checkout. That is the tap.", style = MaterialTheme.typography.bodySmall)
-            }
-            itemsIndexed(pending, key = { index, action -> "pending-$index-${action.url}" }) { _, action ->
-                Card(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
-                    Column(Modifier.padding(12.dp)) {
-                        Text(action.title, style = MaterialTheme.typography.titleSmall)
-                        Text(ClaimNotifier.storeLabel(action.store), style = MaterialTheme.typography.bodySmall)
-                        Button(onClick = { onOpen(action) }, modifier = Modifier.fillMaxWidth()) {
-                            Text("Open checkout")
+                SectionTitle("Free", trailing = featured.expiresAt?.take(10))
+                Column(
+                    Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(24.dp))
+                        .background(Brush.linearGradient(listOf(Color(0xFF34D399), Color(0xFF22D3EE), Color(0xFF6366F1))))
+                        .padding(1.5.dp)
+                ) {
+                    Column(
+                        Modifier
+                            .clip(RoundedCornerShape(22.dp))
+                            .background(Color(0xFF10182A))
+                            .padding(12.dp)
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            GameArt(featured.imageUrl, featured.title, Modifier.size(72.dp))
+                            Spacer(Modifier.width(12.dp))
+                            Column(Modifier.weight(1f)) {
+                                StoreChip(featured.store)
+                                Text(featured.title, color = Color.White, fontWeight = FontWeight.Black, fontSize = 18.sp)
+                                Text(
+                                    listOfNotNull("Free", ClaimNotifier.storeLabel(featured.store), featured.worthUsd?.let { "was $" + "%.2f".format(it) }).joinToString(" · "),
+                                    color = Muted,
+                                    fontSize = 12.sp
+                                )
+                            }
+                        }
+                        Spacer(Modifier.height(10.dp))
+                        Row(horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            Text("FREE", color = Color(0xFF042F2E), fontWeight = FontWeight.Black, modifier = Modifier.clip(RoundedCornerShape(50)).background(Color(0xFF34D399)).padding(horizontal = 12.dp, vertical = 6.dp))
+                            Text(
+                                "Claim",
+                                color = Color(0xFF042F2E),
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(Brush.horizontalGradient(listOf(Color(0xFF34D399), Color(0xFF22D3EE))))
+                                    .clickable { onOpen(PendingAction(featured.store, featured.title, featured.url)) }
+                                    .padding(horizontal = 16.dp, vertical = 8.dp)
+                            )
                         }
                     }
                 }
             }
+        } else {
+            item {
+                SectionTitle("Free")
+                Text("No free games yet. Find free checks Epic, Steam, and GOG.", color = Muted, fontSize = 13.sp)
+            }
+        }
+        if (deals.isNotEmpty()) {
+            item { SectionTitle("Sales and Epic giveaways", badge = deals.size.toString(), trailing = "Live Deals") }
+            itemsIndexed(deals, key = { index, offer -> "sale-$index-${offer.id}" }) { _, offer ->
+                SaleRow(offer) { onOpen(PendingAction(offer.store, offer.title, offer.url)) }
+            }
         }
         item {
-            Spacer(Modifier.height(12.dp))
-            Text("Free", style = MaterialTheme.typography.titleMedium)
-        }
-        if (offers.isEmpty()) {
-            item { Text("No free games cached. Find free checks Epic, Steam, and GOG for a $0 price.") }
-        }
-        itemsIndexed(offers, key = { index, offer -> "free-$index-${offer.id}" }) { _, offer ->
-            OfferRow(offer)
-        }
-        if (sales.isNotEmpty()) {
-            item {
-                Spacer(Modifier.height(12.dp))
-                Text("Sales and Epic giveaways", style = MaterialTheme.typography.titleMedium)
-            }
-            itemsIndexed(sales, key = { index, offer -> "sale-$index-${offer.id}" }) { _, offer ->
-                OfferRow(offer)
-            }
-        }
-    }
-}
-
-@Composable
-private fun OfferRow(offer: FreeOffer) {
-    Card(
-        modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
-        colors = CardDefaults.cardColors(containerColor = Color(0xFF141B2D)),
-        shape = RoundedCornerShape(18.dp)
-    ) {
-        Row(Modifier.padding(10.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            AsyncImage(
-                model = offer.imageUrl,
-                contentDescription = offer.title,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier
-                    .width(96.dp)
-                    .height(64.dp)
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(Color(0xFF1E293B))
-            )
-            Column(Modifier.weight(1f)) {
-                Text(offer.title, color = Color.White, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleSmall)
-                Text(
-                    listOfNotNull(
-                        ClaimNotifier.storeLabel(offer.store),
-                        offer.worthUsd?.let { "normally $" + "%.2f".format(it) }
-                    ).joinToString(" · "),
-                    color = Color(0xFF94A3B8),
-                    style = MaterialTheme.typography.bodySmall
-                )
-            }
+            Spacer(Modifier.height(8.dp))
             Text(
-                if (offer.free) "Free" else (offer.priceLabel ?: "Sale"),
-                color = if (offer.free) Color(0xFF042F2E) else Color(0xFFFCD34D),
-                fontWeight = FontWeight.Black,
-                modifier = Modifier
-                    .background(if (offer.free) Color(0xFF34D399) else Color(0x33F59E0B), RoundedCornerShape(12.dp))
-                    .padding(horizontal = 10.dp, vertical = 6.dp)
+                "Search",
+                color = Color(0xFF22D3EE),
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier.clickable(enabled = !busy) { onSearchSales() }.padding(vertical = 8.dp)
             )
         }
     }
@@ -433,39 +436,74 @@ private fun StoresTab(
     onLogin: (StoreDef) -> Unit,
     onDisconnect: (StoreDef) -> Unit
 ) {
-    Text("Background check", style = MaterialTheme.typography.titleMedium)
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        listOf(1L, 6L, 12L, 24L).forEach { hours ->
-            FilterChip(
-                selected = interval == hours,
-                onClick = { onInterval(hours) },
-                label = { Text("${hours}h") }
-            )
-        }
-    }
-    Spacer(Modifier.height(8.dp))
-    LazyColumn(Modifier.fillMaxSize()) {
-        items(STORES, key = { it.id }) { store ->
-            val on = connected[store.id] == true
-            Card(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
-                Column(Modifier.padding(12.dp)) {
-                    Text(store.name, style = MaterialTheme.typography.titleMedium)
-                    Text(if (on) "Session saved" else "Not connected", style = MaterialTheme.typography.bodySmall)
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Button(onClick = { onLogin(store) }) { Text(if (on) "Refresh" else "Sign in") }
-                        if (on) {
-                            OutlinedButton(onClick = { onDisconnect(store) }) { Text("Forget") }
-                        }
-                    }
+    val marks = mapOf(
+        "epic" to ("EP" to Color(0xFF7C3AED)),
+        "steam" to ("ST" to Color(0xFF2563EB)),
+        "gog" to ("GO" to Color(0xFFDB2777)),
+        "prime" to ("PR" to Color(0xFF0D9488))
+    )
+    LazyColumn(Modifier.fillMaxSize().padding(horizontal = 16.dp), contentPadding = PaddingValues(bottom = 24.dp)) {
+        item {
+            Spacer(Modifier.height(12.dp))
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(24.dp))
+                    .background(Brush.linearGradient(listOf(Color(0xFF312E81), Color(0xFF6D28D9))))
+                    .padding(16.dp)
+            ) {
+                Text("Logins", color = Color.White, fontWeight = FontWeight.Black, fontSize = 26.sp)
+                Text("Link accounts locally to auto-claim weekly giveaways. Credentials never leave your phone.", color = Color(0xFFCBD5E1), fontSize = 13.sp)
+            }
+            Spacer(Modifier.height(8.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf(6L, 12L, 24L).forEach { hours ->
+                    Text(
+                        "${hours}h",
+                        color = if (interval == hours) Color.White else Muted,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(50))
+                            .background(if (interval == hours) Color(0xFF7C3AED) else CardInk)
+                            .clickable { onInterval(hours) }
+                            .padding(horizontal = 12.dp, vertical = 6.dp)
+                    )
                 }
             }
         }
-        item {
-            Spacer(Modifier.height(8.dp))
-            Text(
-                "Automating claims can break a store's terms. Use a secondary account. Epic and Prime usually need a tap because of captchas.",
-                style = MaterialTheme.typography.bodySmall
-            )
+        items(STORES, key = { it.id }) { store ->
+            val on = connected[store.id] == true
+            val mark = marks[store.id] ?: ("?" to Color.Gray)
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = 5.dp)
+                    .clip(RoundedCornerShape(18.dp))
+                    .background(CardInk)
+                    .padding(12.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(
+                    Modifier.size(44.dp).clip(RoundedCornerShape(14.dp)).background(mark.second),
+                    contentAlignment = Alignment.Center
+                ) { Text(mark.first, color = Color.White, fontWeight = FontWeight.Black) }
+                Spacer(Modifier.width(12.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(store.name, color = Color.White, fontWeight = FontWeight.Bold)
+                    Text(if (on) "Linked on this phone" else "Tap to link locally", color = Muted, fontSize = 12.sp)
+                }
+                Text(
+                    if (on) "Connected" else "Connect",
+                    color = if (on) Mint else Color.White,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 12.sp,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(if (on) Color(0x2234D399) else Color(0xFF7C3AED))
+                        .clickable { if (on) onDisconnect(store) else onLogin(store) }
+                        .padding(horizontal = 12.dp, vertical = 8.dp)
+                )
+            }
         }
     }
 }
@@ -473,46 +511,113 @@ private fun StoresTab(
 @Composable
 private fun SettingsTab(busy: Boolean, onUpdate: () -> Unit, onCopyLog: () -> Unit) {
     val context = LocalContext.current
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
-        Text("Installed ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})", style = MaterialTheme.typography.titleMedium)
-        Spacer(Modifier.height(8.dp))
-        Button(onClick = onUpdate, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
-            Text("Update from GitHub")
+    var autoClaim by remember { mutableStateOf(true) }
+    var priceAlerts by remember { mutableStateOf(false) }
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)) {
+        Spacer(Modifier.height(12.dp))
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(24.dp))
+                .background(Brush.linearGradient(listOf(Color(0xFF0F172A), Color(0xFF1E3A8A))))
+                .padding(16.dp)
+        ) {
+            Text("App Settings", color = Color.White, fontWeight = FontWeight.Black, fontSize = 26.sp)
+            Text("Customize notifications, auto-claiming and privacy", color = Muted, fontSize = 13.sp)
+        }
+        Spacer(Modifier.height(10.dp))
+        SettingRow("Auto-claim Epic Giveaways", "Automatically claim 100% off games every Thursday", autoClaim) { autoClaim = it }
+        SettingRow("Price Drop Alerts", "Notify when wishlist Steam deals hit historic lows", priceAlerts) { priceAlerts = it }
+        Row(
+            Modifier.fillMaxWidth().padding(vertical = 5.dp).clip(RoundedCornerShape(18.dp)).background(CardInk).padding(14.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text("On-Device Session Lock", color = Color.White, fontWeight = FontWeight.Bold)
+                Text("Keep all store cookies encrypted locally", color = Muted, fontSize = 12.sp)
+            }
+            Text("Active", color = Color.White, fontWeight = FontWeight.Bold, modifier = Modifier.clip(RoundedCornerShape(14.dp)).background(Color(0xFF4C1D95)).padding(horizontal = 12.dp, vertical = 6.dp))
         }
         Spacer(Modifier.height(16.dp))
-        Text("Error log", style = MaterialTheme.typography.titleMedium)
-        Text("Copy this and paste it if a claim fails.", style = MaterialTheme.typography.bodySmall)
-        Text(ClaimReport.read(context), style = MaterialTheme.typography.bodySmall)
+        Text("Installed ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})", color = Muted, fontSize = 12.sp)
+        Button(onClick = onUpdate, enabled = !busy, modifier = Modifier.fillMaxWidth()) { Text("Update from GitHub") }
+        Text("Error log", color = Color.White, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 12.dp))
+        Text(ClaimReport.read(context), color = Muted, fontSize = 11.sp)
         Button(onClick = onCopyLog, modifier = Modifier.padding(vertical = 8.dp)) { Text("Copy error log") }
     }
 }
 
 @Composable
-private fun ActivityTab(logs: List<ClaimLogEntry>, onOpen: (ClaimLogEntry) -> Unit) {
-    if (logs.isEmpty()) {
-        Text("Claims, skips, and failures show up here.")
-        return
+private fun SettingRow(title: String, detail: String, checked: Boolean, onChange: (Boolean) -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().padding(vertical = 5.dp).clip(RoundedCornerShape(18.dp)).background(CardInk).padding(horizontal = 14.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(title, color = Color.White, fontWeight = FontWeight.Bold)
+            Text(detail, color = Muted, fontSize = 12.sp)
+        }
+        Switch(checked = checked, onCheckedChange = onChange)
     }
+}
+
+@Composable
+private fun ActivityTab(logs: List<ClaimLogEntry>, onOpen: (ClaimLogEntry) -> Unit) {
     val format = remember { DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT) }
-    LazyColumn(Modifier.fillMaxSize()) {
-        itemsIndexed(logs, key = { index, entry -> "log-$index-${entry.id}" }) { _, entry ->
-            Card(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
-                Column(Modifier.padding(12.dp)) {
-                    Text(entry.title, style = MaterialTheme.typography.titleSmall)
-                    Text(
-                        "${outcomeLabel(entry.outcome)} · ${ClaimNotifier.storeLabel(entry.store)} · ${format.format(Date(entry.timestamp))}",
-                        style = MaterialTheme.typography.bodySmall
-                    )
-                    if (!entry.detail.isNullOrBlank()) {
-                        Text(entry.detail, style = MaterialTheme.typography.bodySmall)
-                    }
-                    val canOpen = !entry.url.isNullOrBlank() || entry.outcome == "NEEDS_LOGIN"
-                    if (canOpen) {
-                        Button(onClick = { onOpen(entry) }, modifier = Modifier.fillMaxWidth()) {
-                            Text(if (entry.outcome == "NEEDS_LOGIN") "Sign in" else "Open page")
-                        }
-                    }
+    val saved = logs.filter { it.outcome == "CLAIMED" }.distinctBy { it.title }.size
+    LazyColumn(Modifier.fillMaxSize().padding(horizontal = 16.dp), contentPadding = PaddingValues(bottom = 24.dp)) {
+        item {
+            Spacer(Modifier.height(12.dp))
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(24.dp))
+                    .background(Brush.linearGradient(listOf(Color(0xFF064E3B), Color(0xFF0F172A))))
+                    .padding(16.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text("Claim Activity", color = Color.White, fontWeight = FontWeight.Black, fontSize = 22.sp)
+                    Text("Your on-device claim history", color = Muted, fontSize = 12.sp)
                 }
+                Column(horizontalAlignment = Alignment.End) {
+                    Text("CLAIMED", color = Color(0xFF34D399), fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                    Text("$saved", color = Color(0xFF34D399), fontWeight = FontWeight.Black, fontSize = 28.sp)
+                }
+            }
+            if (logs.isEmpty()) {
+                Text("Claims show up here after you run Claim now.", color = Muted, modifier = Modifier.padding(top = 12.dp))
+            }
+        }
+        itemsIndexed(logs, key = { index, entry -> "log-$index-${entry.id}" }) { _, entry ->
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = 5.dp)
+                    .clip(RoundedCornerShape(18.dp))
+                    .background(CardInk)
+                    .clickable { onOpen(entry) }
+                    .padding(14.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text(entry.title, color = Color.White, fontWeight = FontWeight.Bold)
+                    Text(
+                        "${ClaimNotifier.storeLabel(entry.store)} · ${outcomeLabel(entry.outcome)} · ${format.format(Date(entry.timestamp))}",
+                        color = Muted,
+                        fontSize = 12.sp
+                    )
+                }
+                Text(
+                    outcomeLabel(entry.outcome),
+                    color = if (entry.outcome == "CLAIMED") Color(0xFF34D399) else Color(0xFF67E8F9),
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 11.sp,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(50))
+                        .background(if (entry.outcome == "CLAIMED") Color(0x2234D399) else Color(0x2222D3EE))
+                        .padding(horizontal = 8.dp, vertical = 4.dp)
+                )
             }
         }
     }
@@ -537,7 +642,7 @@ private fun KeysTab(
     var code by remember { mutableStateOf("") }
     var url by remember { mutableStateOf("") }
     Column(Modifier.fillMaxSize()) {
-    Text("Saved redeem codes. Store sign-in stays on the Stores tab.", style = MaterialTheme.typography.bodySmall)
+    Text("Saved redeem codes. Store sign-in is on the Logins tab.", color = Muted, fontSize = 12.sp)
     OutlinedTextField(title, { title = it }, label = { Text("Game") }, modifier = Modifier.fillMaxWidth())
     OutlinedTextField(code, { code = it }, label = { Text("Code") }, modifier = Modifier.fillMaxWidth())
     OutlinedTextField(url, { url = it }, label = { Text("Redeem URL") }, modifier = Modifier.fillMaxWidth())

@@ -16,12 +16,12 @@ jobs:
       - name: Publish GitHub release
         uses: softprops/action-gh-release@v2
         with:
-          files: dist/claimer-0.1.5-release.apk
-          tag_name: v0.1.5
-          name: Claimer 0.1.5
+          files: dist/claimer-0.1.6-release.apk
+          tag_name: v0.1.6
+          name: Claimer 0.1.6
           body: |
-            Sideload build of Free Games Claimer 0.1.5.
-            Dark storefront layout, store artwork on each game, Logins tab, and a full-screen GOG sign-in page.
+            Sideload build of Free Games Claimer 0.1.6.
+            Storefront layout matches the mock. The Logins tab is store sign-in. Keys stays Keys. Sale prices no longer print raw JSON.
           draft: false
           prerelease: true
           fail_on_unmatched_files: true

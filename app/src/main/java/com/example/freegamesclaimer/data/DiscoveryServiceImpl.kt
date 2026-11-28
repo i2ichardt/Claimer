@@ -242,20 +242,21 @@ class DiscoveryServiceImpl : DiscoveryService {
                 val title = p.optString("title").ifBlank { return@mapNotNull null }
                 val slug = p.optString("slug")
                 val price = p.optJSONObject("price")
-                val finalMoney = price?.optString("finalMoney")
-                    ?: price?.optJSONObject("final")?.optString("amount")
+                val finalAmount = price?.optJSONObject("finalMoney")?.optString("amount")?.toDoubleOrNull()
+                val baseAmount = price?.optJSONObject("baseMoney")?.optString("amount")?.toDoubleOrNull()
                 val discount = price?.optString("discount")?.toIntOrNull()
                     ?: price?.optInt("discountPercentage", -1)?.takeIf { it >= 0 }
-                val free = finalMoney == "0" || finalMoney == "0.00" || discount == 100
-                if (free) return@mapNotNull null
+                val free = finalAmount == 0.0 || discount == 100
+                if (free || finalAmount == null) return@mapNotNull null
                 FreeOffer(
                     id = "gog-sale-" + p.optString("id", slug),
                     title = title,
                     store = "gog",
-                    url = if (slug.isBlank()) "https://www.gog.com/games" else "https://www.gog.com/game/$slug",
+                    url = if (slug.isBlank()) "https://www.gog.com/en" else "https://www.gog.com/en/game/$slug",
                     free = false,
                     discountPercent = discount,
-                    priceLabel = finalMoney?.let { if (it.startsWith("$")) it else "$$it" },
+                    priceLabel = "$" + "%.2f".format(finalAmount),
+                    worthUsd = baseAmount,
                     imageUrl = p.optString("coverHorizontal").ifBlank { null }
                 )
             }

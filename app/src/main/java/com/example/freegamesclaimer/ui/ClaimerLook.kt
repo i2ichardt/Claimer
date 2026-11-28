@@ -1,0 +1,250 @@
+package com.example.freegamesclaimer.ui
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import coil.compose.AsyncImage
+import com.example.freegamesclaimer.data.FreeOffer
+import com.example.freegamesclaimer.notification.ClaimNotifier
+
+internal val Ink = Color(0xFF0B0F1A)
+internal val CardInk = Color(0xFF141B2D)
+internal val Muted = Color(0xFF94A3B8)
+private val Violet = Color(0xFF7C3AED)
+private val Fuchsia = Color(0xFFD946EF)
+internal val Mint = Color(0xFF34D399)
+
+internal fun moneyText(raw: String?): String {
+    val text = raw?.trim().orEmpty()
+    if (text.isBlank()) return "Sale"
+    val amount = Regex(""""amount"\s*:\s*"([0-9.]+)"""").find(text)?.groupValues?.getOrNull(1)?.toDoubleOrNull()
+    if (amount != null) return "$" + "%.2f".format(amount)
+    if (text.equals("free", true)) return "Free"
+    return if (text.startsWith("$") || text.startsWith("-")) text else text
+}
+
+@Composable
+internal fun ClaimerNav(selected: Int, onSelect: (Int) -> Unit) {
+    val labels = listOf("Offers", "Logins", "Activity", "Keys", "Settings")
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .background(Color(0xFF0E1424))
+            .padding(top = 8.dp, bottom = 10.dp),
+        horizontalArrangement = Arrangement.SpaceEvenly
+    ) {
+        labels.forEachIndexed { index, label ->
+            val on = index == selected
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                modifier = Modifier.clickable { onSelect(index) }.padding(horizontal = 4.dp)
+            ) {
+                Box(
+                    Modifier
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(
+                            if (on) Brush.horizontalGradient(listOf(Violet, Fuchsia))
+                            else Brush.horizontalGradient(listOf(Color.Transparent, Color.Transparent))
+                        )
+                        .padding(horizontal = 14.dp, vertical = 6.dp)
+                ) {
+                    Text(
+                        navGlyph(index),
+                        color = if (on) Color.White else Color(0xFF64748B),
+                        fontSize = 16.sp
+                    )
+                }
+                Text(
+                    label,
+                    color = if (on) Color.White else Color(0xFF64748B),
+                    fontWeight = if (on) FontWeight.Bold else FontWeight.Medium,
+                    fontSize = 11.sp
+                )
+            }
+        }
+    }
+}
+
+private fun navGlyph(index: Int) = when (index) {
+    0 -> "⌂"
+    1 -> "▣"
+    2 -> "⚡"
+    3 -> "⚿"
+    else -> "⚙"
+}
+
+@Composable
+internal fun HeroHeader(status: String, busy: Boolean, onFind: () -> Unit, onClaim: () -> Unit) {
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(28.dp))
+            .background(
+                Brush.linearGradient(listOf(Color(0xFF312E81), Color(0xFF6D28D9), Color(0xFF155E75)))
+            )
+            .padding(16.dp)
+    ) {
+        Text(
+            "Local Vault  ·  Sessions stay on this phone",
+            color = Mint,
+            fontSize = 11.sp,
+            fontWeight = FontWeight.SemiBold,
+            modifier = Modifier
+                .clip(RoundedCornerShape(50))
+                .background(Color(0x2634D399))
+                .border(1.dp, Color(0x5534D399), RoundedCornerShape(50))
+                .padding(horizontal = 10.dp, vertical = 4.dp)
+        )
+        Spacer(Modifier.height(10.dp))
+        Text("Free Games Claimer", color = Color.White, fontSize = 26.sp, fontWeight = FontWeight.Black)
+        Text(status, color = Color(0xFFCBD5E1), fontSize = 12.sp)
+        Spacer(Modifier.height(14.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            GradientButton("Find free", listOf(Color(0xFF7C3AED), Color(0xFF4F46E5)), Modifier.weight(1f), !busy, onFind)
+            GradientButton("Claim now", listOf(Mint, Color(0xFF22D3EE)), Modifier.weight(1f), !busy, onClaim, Color(0xFF042F2E))
+        }
+    }
+}
+
+@Composable
+private fun GradientButton(
+    label: String,
+    colors: List<Color>,
+    modifier: Modifier,
+    enabled: Boolean,
+    onClick: () -> Unit,
+    textColor: Color = Color.White
+) {
+    Box(
+        modifier
+            .clip(RoundedCornerShape(16.dp))
+            .background(Brush.horizontalGradient(colors))
+            .clickable(enabled = enabled, onClick = onClick)
+            .padding(vertical = 12.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(label, color = textColor, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+    }
+}
+
+@Composable
+internal fun StoreChip(store: String) {
+    val (bg, fg) = when (store) {
+        "epic" -> Color(0x407C3AED) to Color(0xFFE9D5FF)
+        "steam" -> Color(0x402563EB) to Color(0xFFBAE6FD)
+        "gog" -> Color(0x40DB2777) to Color(0xFFFBCFE8)
+        else -> Color(0x400D9488) to Color(0xFF99F6E4)
+    }
+    Text(
+        ClaimNotifier.storeLabel(store),
+        color = fg,
+        fontSize = 10.sp,
+        fontWeight = FontWeight.Bold,
+        modifier = Modifier
+            .clip(RoundedCornerShape(8.dp))
+            .background(bg)
+            .padding(horizontal = 6.dp, vertical = 2.dp)
+    )
+}
+
+@Composable
+internal fun GameArt(url: String?, title: String, modifier: Modifier = Modifier) {
+    AsyncImage(
+        model = url,
+        contentDescription = title,
+        contentScale = ContentScale.Crop,
+        modifier = modifier
+            .clip(RoundedCornerShape(14.dp))
+            .background(Color(0xFF1E293B))
+    )
+}
+
+@Composable
+internal fun SaleRow(offer: FreeOffer, onClick: () -> Unit) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .padding(vertical = 4.dp)
+            .clip(RoundedCornerShape(18.dp))
+            .background(CardInk)
+            .clickable(onClick = onClick)
+            .padding(10.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        GameArt(offer.imageUrl, offer.title, Modifier.size(56.dp))
+        Spacer(Modifier.width(10.dp))
+        Column(Modifier.weight(1f)) {
+            Text(offer.title, color = Color.White, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                StoreChip(offer.store)
+                offer.worthUsd?.let {
+                    Text(
+                        "  normally $" + "%.2f".format(it),
+                        color = Muted,
+                        fontSize = 11.sp,
+                        textDecoration = TextDecoration.LineThrough
+                    )
+                }
+            }
+        }
+        val price = if (offer.free) "Free" else moneyText(offer.priceLabel)
+        val free = offer.free || price.equals("Free", true)
+        Text(
+            price,
+            color = if (free) Color(0xFF042F2E) else Color(0xFFFCD34D),
+            fontWeight = FontWeight.Black,
+            fontSize = 12.sp,
+            modifier = Modifier
+                .clip(RoundedCornerShape(12.dp))
+                .background(if (free) Mint else Color(0x33F59E0B))
+                .padding(horizontal = 10.dp, vertical = 6.dp)
+        )
+    }
+}
+
+@Composable
+internal fun SectionTitle(title: String, badge: String? = null, trailing: String? = null) {
+    Row(Modifier.fillMaxWidth().padding(top = 14.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(title, color = Color.White, fontWeight = FontWeight.ExtraBold, fontSize = 16.sp)
+        if (badge != null) {
+            Spacer(Modifier.width(8.dp))
+            Text(
+                badge,
+                color = Color.White,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier
+                    .clip(CircleShape)
+                    .background(Color(0xFF7C3AED))
+                    .padding(horizontal = 7.dp, vertical = 2.dp)
+            )
+        }
+        Spacer(Modifier.weight(1f))
+        if (trailing != null) Text(trailing, color = Color(0xFF22D3EE), fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+    }
+}
