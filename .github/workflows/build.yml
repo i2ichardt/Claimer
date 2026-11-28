@@ -16,15 +16,16 @@ jobs:
       - name: Publish GitHub release
         uses: softprops/action-gh-release@v2
         with:
-          files: dist/claimer-0.1.11-release.apk
-          tag_name: v0.1.11
-          name: Claimer 0.1.11
+          files: dist/claimer-0.1.12-release.apk
+          tag_name: v0.1.12
+          name: Claimer 0.1.12
           body: |
-            Sideload build of Free Games Claimer 0.1.11.
-            - **Robust GamerPower Resolution**: Enhanced GamerPower open link parsing to extract canonical / og:url meta tags directly from giveaway HTML pages, ensuring GOG banner giveaways like *Dead Age 2* appear instantly in the Offers list.
-            - **Direct Official Store Links**: Claim buttons open directly to official store pages (GOG, Steam, Epic) and strictly exclude third-party keysites.
-            - **Pricing & Discounts**: Strikethrough normal price, percentage discounts (-100% / % off) shown on all game bubbles and featured card.
-            - **Store Navigation & Cleaner Viewer**: Full-screen WebView with a circular back button overlay (`←`) and compact action pills.
+            Sideload build of Free Games Claimer 0.1.12.
+            - **Automated GOG Claiming**: Supports automated claiming for both GOG giveaways and GOG games on sale for $0.00.
+            - **Logged-in Account Filtering**: "Claim now" and automated background workers only attempt claims for stores where accounts are actively linked.
+            - **Smart Hero Card**: Highlighted featured game dynamically shows unclaimed free games for stores you are logged into.
+            - **Transient Notifications**: Tapping "Find free" displays an on-screen notification toast confirming catalog updates.
+            - **Precise Activity Logging**: Claim activity correctly logs "Needs a tap" only when automated claims fail or require browser confirmation.
           draft: false
           prerelease: false
           fail_on_unmatched_files: true

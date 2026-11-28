@@ -152,8 +152,10 @@ fun MainScreen() {
                                 val storesFound = found.groupBy { ClaimNotifier.storeLabel(it.store) }
                                     .entries.joinToString(", ") { "${it.value.size} ${it.key}" }
                                 status = if (found.isEmpty()) "No current free offers found" else "Found ${found.size}: $storesFound"
+                                android.widget.Toast.makeText(context, if (found.isEmpty()) "Catalog checked: No new free offers" else "Catalog updated! Found ${found.size} free games", android.widget.Toast.LENGTH_SHORT).show()
                             } catch (e: Exception) {
                                 status = e.message ?: "Discovery failed"
+                                android.widget.Toast.makeText(context, "Discovery failed: ${e.message}", android.widget.Toast.LENGTH_SHORT).show()
                             } finally {
                                 busy = false
                             }
@@ -352,8 +354,10 @@ private fun OffersTab(
             (query.isBlank() || offer.title.contains(query, true))
     val free = offers.filter(::matches)
     val deals = sales.filter(::matches)
-    val featured = free.firstOrNull()
     fun isOwned(offer: FreeOffer) = AppGraph.repo.alreadyClaimed(offer.id, offer.title, offer.store, offer.url)
+    val featured = free.firstOrNull { offer ->
+        !isOwned(offer) && (AppGraph.vault.hasSession(offer.store) || offer.store == "steam")
+    }
     LazyColumn(Modifier.fillMaxSize().padding(horizontal = 16.dp), contentPadding = PaddingValues(bottom = 24.dp)) {
         item {
             Spacer(Modifier.height(8.dp))

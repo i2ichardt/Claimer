@@ -69,6 +69,14 @@ class ClaimEngine(
                 skipped++
                 continue
             }
+            val hasAccount = when (offer.store) {
+                "steam" -> true
+                else -> vault.hasSession(offer.store)
+            }
+            if (!hasAccount) {
+                skipped++
+                continue
+            }
             when (offer.store) {
                 "gog" -> {
                     if (claimGog(offer)) claimed++ else {
