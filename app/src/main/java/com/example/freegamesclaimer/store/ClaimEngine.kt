@@ -140,8 +140,14 @@ class ClaimEngine(
             log(offer, "CLAIMED", result.getOrNull())
             SteamResult.CLAIMED
         } else {
-            log(offer, "NEEDS_BROWSER", result.exceptionOrNull()?.message)
-            SteamResult.ESCALATE
+            val error = result.exceptionOrNull()
+            if (error is SteamRateLimitedException) {
+                log(offer, "RATE_LIMITED", error.message)
+                SteamResult.SKIPPED
+            } else {
+                log(offer, "NEEDS_BROWSER", error?.message)
+                SteamResult.ESCALATE
+            }
         }
     }
 
