@@ -36,7 +36,11 @@ class ClaimEngine(
 
     suspend fun searchSales(steamDb: List<FreeOffer> = emptyList()): List<FreeOffer> {
         val sales = (discovery.searchSales() + steamDb).filter { !it.free }
-        val freeFromSales = steamDb.filter { it.free }
+        val freeFromSales = steamDb.filter { offer ->
+            offer.free &&
+                isOfficialStoreUrl(offer.url) &&
+                verifySteamAppFree(offer.url.substringAfter("/app/", "").substringBefore("/"))
+        }
         if (freeFromSales.isNotEmpty()) {
             repo.saveOffers((repo.offers() + freeFromSales).distinctBy { "${it.store}:${it.title.lowercase()}" })
         }
@@ -53,7 +57,7 @@ class ClaimEngine(
 
         for (raw in offers) {
             val offer = raw.copy(url = resolveClaimUrl(raw.url))
-            if (!offer.free || offer.store == "other" || offer.url.isBlank()) {
+            if (!offer.free || !isOfficialStoreUrl(offer.url)) {
                 skipped++
                 continue
             }
@@ -76,7 +80,7 @@ class ClaimEngine(
                 }
                 "epic" -> {
                     escalated++
-                    log(offer, "NEEDS_BROWSER", "Open the Epic page and tap Get")
+                    log(offer, "NEEDS_BROWSER", "The Get button is pressed for you unless a captcha appears")
                     escalations.add(PendingAction("epic", offer.title, offer.url.ifBlank { "https://store.epicgames.com/free-games" }))
                 }
                 "prime" -> {
@@ -117,14 +121,12 @@ class ClaimEngine(
     private suspend fun claimSteam(offer: FreeOffer): SteamResult {
         val subId = steamSubId(offer.url)
         val cookies = vault.loadCookies("steam")
-        val steamPage = hostOf(offer.url).contains("steampowered.com")
         if (subId == null || cookies.isEmpty()) {
             val detail = when {
-                !steamPage -> "Open the giveaway page and redeem the key"
-                cookies.isEmpty() -> "Sign in to Steam, then open this page"
-                else -> "Open the Steam page to add the free license"
+                cookies.isEmpty() -> "Sign in to Steam, then the free button is pressed for you"
+                else -> "The free button is pressed unless a captcha appears"
             }
-            val outcome = if (cookies.isEmpty() && steamPage) "NEEDS_LOGIN" else "NEEDS_BROWSER"
+            val outcome = if (cookies.isEmpty()) "NEEDS_LOGIN" else "NEEDS_BROWSER"
             log(offer, outcome, detail)
             return SteamResult.ESCALATE
         }

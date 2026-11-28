@@ -16,12 +16,12 @@ jobs:
       - name: Publish GitHub release
         uses: softprops/action-gh-release@v2
         with:
-          files: dist/claimer-0.1.1-release.apk
-          tag_name: v0.1.1
-          name: Claimer 0.1.1
+          files: dist/claimer-0.1.2-release.apk
+          tag_name: v0.1.2
+          name: Claimer 0.1.2
           body: |
-            Sideload build of Free Games Claimer 0.1.1.
-            Claim now opens the real store or key page instead of only writing a log.
+            Sideload build of Free Games Claimer 0.1.2.
+            Only official store pages that are verified free. Epic's Get dialog stays on screen and the free button is pressed unless a captcha appears.
           draft: false
           prerelease: true
           fail_on_unmatched_files: true

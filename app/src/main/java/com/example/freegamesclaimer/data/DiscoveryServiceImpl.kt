@@ -13,11 +13,19 @@ import java.net.URL
  */
 class DiscoveryServiceImpl : DiscoveryService {
     override suspend fun discoverOffers(): List<FreeOffer> = withContext(Dispatchers.IO) {
-        val offers = mutableListOf<FreeOffer>()
-        offers += fetchGamerPower()
-        offers += fetchEpicPromotions()
-        offers
-            .filter { it.free }
+        val epic = fetchEpicPromotions()
+        val verified = epic.toMutableList()
+        for (hint in fetchGamerPower()) {
+            if (hint.store != "steam" && hint.store != "gog") continue
+            val official = if (hint.store == "steam") {
+                com.example.freegamesclaimer.store.verifySteamFree(hint.title)
+            } else {
+                com.example.freegamesclaimer.store.verifyGogFree(hint.title)
+            } ?: continue
+            verified += official.copy(worthUsd = hint.worthUsd ?: official.worthUsd, expiresAt = hint.expiresAt)
+        }
+        verified
+            .filter { it.free && com.example.freegamesclaimer.store.isOfficialStoreUrl(it.url) }
             .distinctBy { "${it.store}:${it.title.lowercase()}" }
     }
 
@@ -146,7 +154,7 @@ class DiscoveryServiceImpl : DiscoveryService {
                 id = "steamdb-$appId",
                 title = title,
                 store = "steam",
-                url = if (row.href.startsWith("http")) row.href else "https://store.steampowered.com/app/$appId/",
+                url = "https://store.steampowered.com/app/$appId/",
                 free = free,
                 discountPercent = discount,
                 priceLabel = if (free) "Free" else row.price.ifBlank { discount?.let { "-$it%" } }
