@@ -3,7 +3,6 @@ package com.example.freegamesclaimer.data
 import android.util.Xml
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import org.json.JSONArray
 import org.json.JSONObject
 import org.xmlpull.v1.XmlPullParser
 import java.io.StringReader
@@ -337,22 +336,6 @@ class DiscoveryServiceImpl : DiscoveryService {
             }
         }
         return false
-    }
-
-    private fun storeFromPlatforms(platforms: String): String {
-        val p = platforms.lowercase()
-        return when {
-            "epic" in p -> "epic"
-            "steam" in p -> "steam"
-            "gog" in p -> "gog"
-            "prime" in p || "amazon" in p -> "prime"
-            else -> "other"
-        }
-    }
-
-    private fun parseWorth(raw: String): Double? {
-        val digits = raw.filter { it.isDigit() || it == '.' }
-        return digits.toDoubleOrNull()
     }
 
     private fun unescape(value: String): String {
