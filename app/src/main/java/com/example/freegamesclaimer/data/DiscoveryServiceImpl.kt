@@ -3,6 +3,7 @@ package com.example.freegamesclaimer.data
 import android.util.Xml
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import org.json.JSONArray
 import org.json.JSONObject
 import org.xmlpull.v1.XmlPullParser
 import java.io.StringReader
@@ -20,6 +21,7 @@ class DiscoveryServiceImpl : DiscoveryService {
         offers += fetchSteamFree()
         offers += fetchGogFree()
         offers += fetchPrimeOffers()
+        offers += fetchGamerPowerOffers()
         offers
             .filter { offer ->
                 offer.free && (
@@ -372,6 +374,85 @@ class DiscoveryServiceImpl : DiscoveryService {
         conn.readTimeout = 20000
         val stream = if (conn.responseCode >= 400) conn.errorStream else conn.inputStream
         return stream.bufferedReader().use { it.readText() }
+    }
+
+    private fun fetchGamerPowerOffers(): List<FreeOffer> {
+        return try {
+            val text = httpGet("https://www.gamerpower.com/api/filter?platform=epic-games-store+steam+gog&type=game")
+            val array = JSONArray(text)
+            (0 until array.length()).mapNotNull { i ->
+                val obj = array.optJSONObject(i) ?: return@mapNotNull null
+                val rawTitle = obj.optString("title")
+                if (rawTitle.isBlank()) return@mapNotNull null
+                val openUrl = obj.optString("open_giveaway_url")
+                if (openUrl.isBlank()) return@mapNotNull null
+                val platforms = obj.optString("platforms").lowercase()
+                val worthStr = obj.optString("worth")
+                val worthUsd = worthStr.filter { it.isDigit() || it == '.' }.toDoubleOrNull()
+                val image = obj.optString("image").ifBlank { obj.optString("thumbnail") }.ifBlank { null }
+
+                val resolvedUrl = runCatching {
+                    val conn = URL(openUrl).openConnection() as HttpURLConnection
+                    conn.instanceFollowRedirects = true
+                    conn.requestMethod = "GET"
+                    conn.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 14) FreeGamesClaimer/0.1.1")
+                    conn.connectTimeout = 5000
+                    conn.readTimeout = 5000
+                    conn.connect()
+                    conn.url.toString()
+                }.getOrDefault(openUrl)
+
+                val store = when {
+                    resolvedUrl.contains("gog.com") || platforms.contains("gog") -> "gog"
+                    resolvedUrl.contains("steampowered.com") || platforms.contains("steam") -> "steam"
+                    resolvedUrl.contains("epicgames.com") || platforms.contains("epic") -> "epic"
+                    else -> return@mapNotNull null
+                }
+
+                val cleanUrl = when (store) {
+                    "gog" -> {
+                        val slug = resolvedUrl.substringAfter("/game/", "").substringBefore("/").substringBefore("?")
+                        if (slug.isNotBlank()) "https://www.gog.com/en/game/$slug" else resolvedUrl
+                    }
+                    "steam" -> {
+                        val appId = Regex("""/app/(\d+)""").find(resolvedUrl)?.groupValues?.getOrNull(1)
+                        if (appId != null) "https://store.steampowered.com/app/$appId/" else resolvedUrl
+                    }
+                    "epic" -> {
+                        val slug = resolvedUrl.substringAfter("/en-US/p/", "").substringBefore("/").substringBefore("?")
+                        if (slug.isNotBlank()) "https://store.epicgames.com/en-US/p/$slug" else resolvedUrl
+                    }
+                    else -> resolvedUrl
+                }
+
+                val title = cleanGiveawayTitle(rawTitle)
+                if (title.isBlank()) return@mapNotNull null
+
+                val stableId = obj.optString("id")
+                FreeOffer(
+                    id = "gp-$store-$stableId",
+                    title = title,
+                    store = store,
+                    url = cleanUrl,
+                    free = true,
+                    discountPercent = 100,
+                    priceLabel = "Free",
+                    worthUsd = worthUsd,
+                    imageUrl = image
+                )
+            }
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
+
+    private fun cleanGiveawayTitle(raw: String): String {
+        return raw
+            .replace(Regex("\\([^)]*\\)"), " ")
+            .replace(Regex("(?i)\\b(steam|epic|gog|prime)\\b"), " ")
+            .replace(Regex("(?i)\\b(key|giveaway|gift|free)\\b"), " ")
+            .replace(Regex("\\s+"), " ")
+            .trim()
     }
 }
 
