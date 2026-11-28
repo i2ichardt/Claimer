@@ -16,16 +16,16 @@ jobs:
       - name: Publish GitHub release
         uses: softprops/action-gh-release@v2
         with:
-          files: dist/claimer-0.1.9-release.apk
-          tag_name: v0.1.9
-          name: Claimer 0.1.9
+          files: dist/claimer-0.1.10-release.apk
+          tag_name: v0.1.10
+          name: Claimer 0.1.10
           body: |
-            Sideload build of Free Games Claimer 0.1.9.
+            Sideload build of Free Games Claimer 0.1.10.
+            - **GOG Banner Giveaways**: Integrated GamerPower giveaway feed to pick up GOG banner giveaways (such as Dead Age 2) that are not flagged as $0 in the general catalog API.
+            - **Direct Official Store Links**: Automatic redirect resolution ensures claim buttons open directly to official store pages (GOG, Steam, Epic) rather than third-party keysites.
             - **Pricing & Discounts**: Strikethrough normal price, percentage discounts (-100% / % off) shown on all game bubbles and featured card.
-            - **Store Navigation**: Tap any game image or card bubble to navigate directly to its official store page.
-            - **Cleaner Store Viewer**: Full-screen WebView with a circular back button overlay (`←`) to return to the app, plus compact, unobtrusive action pills.
-            - **Game Keys Vault**: Beginner-friendly explainer, 1-tap store presets (GOG, Steam, Epic, Prime), quick code copy, and direct store redemption links.
-            - **Price Drop Alerts**: Fully functional, persistent toggle with background notifications for high-discount deals (≥70% off) and giveaways.
+            - **Store Navigation & Cleaner Viewer**: Full-screen WebView with a circular back button overlay (`←`) and compact action pills.
+            - **Game Keys Vault**: Beginner-friendly explainer, 1-tap store presets, quick code copy, and direct store redemption links.
           draft: false
           prerelease: false
           fail_on_unmatched_files: true
