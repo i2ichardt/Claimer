@@ -26,7 +26,8 @@ class DiscoveryServiceImpl : DiscoveryService {
                 offer.free && (
                     offer.url.startsWith("https://store.epicgames.com/en-US/p/") ||
                         offer.url.startsWith("https://store.steampowered.com/app/") ||
-                        offer.url.startsWith("https://www.gog.com/en/game/")
+                        offer.url.startsWith("https://www.gog.com/en/game/") ||
+                        (offer.store == "prime" && offer.url.startsWith("https://luna.amazon.com/claims/"))
                     )
             }
             .distinctBy { "${it.store}:${it.id}" }
