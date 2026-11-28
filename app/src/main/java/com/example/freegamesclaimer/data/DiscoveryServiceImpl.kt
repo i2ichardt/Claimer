@@ -65,7 +65,8 @@ class DiscoveryServiceImpl : DiscoveryService {
                         "id" -> externalId = parser.nextText().trim()
                         "link" -> {
                             val href = parser.getAttributeValue(null, "href")?.trim().orEmpty()
-                            if (href.isNotBlank()) claimUrl = href
+                            val host = runCatching { java.net.URL(href).host.lowercase() }.getOrDefault("")
+                            if (host == "luna.amazon.com" && href.contains("/claims/")) claimUrl = href
                         }
                     }
                 } else if (event == XmlPullParser.END_TAG && parser.name.equals("entry", true)) {
