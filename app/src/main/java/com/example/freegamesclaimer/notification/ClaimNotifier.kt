@@ -21,7 +21,7 @@ object ClaimNotifier {
             "Claim help",
             NotificationManager.IMPORTANCE_HIGH
         ).apply {
-            description = "Opens the store page when a silent claim needs you"
+            description = "Opens the official store page when a claim needs your confirmation"
         }
         context.getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
     }
@@ -40,10 +40,10 @@ object ClaimNotifier {
         val notification = NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_stat_claim)
             .setContentTitle(if (count == 1) "1 free game needs a tap" else "$count free games need a tap")
-            .setContentText("Open the app and press Open checkout")
+            .setContentText("Open the app to complete your free claims")
             .setStyle(
                 NotificationCompat.BigTextStyle().bigText(
-                    "Open the app and press Open checkout on each game. The button is on the Offers tab."
+                    "Open each official store page, complete the free claim, then confirm it in the app."
                 )
             )
             .setPriority(NotificationCompat.PRIORITY_HIGH)
