@@ -11,6 +11,8 @@ import java.net.URLEncoder
  * Claims a temporary 100%-off Steam package via the store add-free-license endpoint.
  * A 2xx response alone is not proof of success: Steam must return an explicit success flag.
  */
+class SteamRateLimitedException : IllegalStateException("Steam rate limited")
+
 class SteamClaimer {
     suspend fun claim(cookies: Map<String, String>, subId: String): Result<String> = withContext(Dispatchers.IO) {
         val sessionId = cookies["sessionid"]
@@ -32,7 +34,7 @@ class SteamClaimer {
             conn.outputStream.use { it.write(body.toByteArray()) }
             val code = conn.responseCode
             val text = (if (code >= 400) conn.errorStream else conn.inputStream)?.bufferedReader()?.use { it.readText() }.orEmpty()
-            if (code == 429) return@withContext Result.failure(IllegalStateException("Steam rate limited"))
+            if (code == 429) return@withContext Result.failure(SteamRateLimitedException())
             if (code !in 200..299) return@withContext Result.failure(IllegalStateException("Steam claim failed (HTTP $code)"))
             val response = try { JSONObject(text) } catch (_: Exception) {
                 return@withContext Result.failure(IllegalStateException("Steam returned an unrecognized response; ownership was not confirmed"))
