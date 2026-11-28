@@ -30,6 +30,7 @@ class AppRepository(context: Context) {
                     put("discountPercent", o.discountPercent ?: JSONObject.NULL)
                     put("priceLabel", o.priceLabel ?: JSONObject.NULL)
                     put("imageUrl", o.imageUrl ?: JSONObject.NULL)
+                    put("packageId", o.packageId ?: JSONObject.NULL)
                 })
             }
         }.toString())
