@@ -55,13 +55,24 @@ class DiscoveryServiceImpl : DiscoveryService {
             var title = ""
             var externalId = ""
             var claimUrl = ""
+            var imageUrl = ""
             var event = parser.eventType
             while (event != XmlPullParser.END_DOCUMENT) {
                 if (event == XmlPullParser.START_TAG) {
                     when (parser.name.lowercase()) {
-                        "entry" -> { title = ""; externalId = ""; claimUrl = "" }
+                        "entry" -> { title = ""; externalId = ""; claimUrl = ""; imageUrl = "" }
                         "title" -> title = parser.nextText().trim()
                         "id" -> externalId = parser.nextText().trim()
+                        // Atom XHTML content is nested markup, so inspect its image element
+                        // instead of calling nextText() on the content node.
+                        "img" -> {
+                            val candidate = parser.getAttributeValue(null, "src")
+                            if (!candidate.isNullOrBlank()) imageUrl = candidate
+                        }
+                        "thumbnail", "image" -> {
+                            val candidate = parser.getAttributeValue(null, "url") ?: parser.getAttributeValue(null, "href")
+                            if (!candidate.isNullOrBlank()) imageUrl = candidate
+                        }
                         "link" -> {
                             val href = parser.getAttributeValue(null, "href")?.trim().orEmpty()
                             val host = runCatching { java.net.URL(href).host.lowercase() }.getOrDefault("")
@@ -73,13 +84,20 @@ class DiscoveryServiceImpl : DiscoveryService {
                     if (title.isNotBlank() && host == "luna.amazon.com" && claimUrl.contains("/claims/")) {
                         val stableId = externalId.ifBlank { claimUrl }
                         val cleanTitle = title.substringAfter(" - ", title).trim()
+                        val artCandidate = imageUrl.trim().replace("&amp;", "&")
+                        val art = when {
+                            artCandidate.startsWith("//") -> "https:$artCandidate"
+                            artCandidate.startsWith("https://", true) -> artCandidate
+                            else -> null
+                        }
                         found.add(FreeOffer(
                             id = "prime-" + stableId.hashCode().toUInt().toString(16),
                             title = cleanTitle,
                             store = "prime",
                             url = claimUrl,
                             free = true,
-                            priceLabel = "Included with Prime"
+                            priceLabel = "Included with Prime",
+                            imageUrl = art
                         ))
                     }
                 }
