@@ -403,7 +403,7 @@ private fun OffersTab(
                                 StoreChip(featured.store)
                                 Text(featured.title, color = Color.White, fontWeight = FontWeight.Black, fontSize = 18.sp)
                                 Text(
-                                    listOfNotNull("Free", ClaimNotifier.storeLabel(featured.store), featured.worthUsd?.let { "was $" + "%.2f".format(it) }).joinToString(" · "),
+                                    listOfNotNull(if (featured.store == "prime") "Included with Prime" else "Free", ClaimNotifier.storeLabel(featured.store), featured.worthUsd?.let { "was $" + "%.2f".format(it) }).joinToString(" · "),
                                     color = Muted,
                                     fontSize = 12.sp
                                 )
@@ -411,7 +411,7 @@ private fun OffersTab(
                         }
                         Spacer(Modifier.height(10.dp))
                         Row(horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                            Text("FREE", color = Color(0xFF042F2E), fontWeight = FontWeight.Black, modifier = Modifier.clip(RoundedCornerShape(50)).background(Color(0xFF34D399)).padding(horizontal = 12.dp, vertical = 6.dp))
+                            Text(if (featured.store == "prime") "PRIME" else "FREE", color = Color(0xFF042F2E), fontWeight = FontWeight.Black, modifier = Modifier.clip(RoundedCornerShape(50)).background(Color(0xFF34D399)).padding(horizontal = 12.dp, vertical = 6.dp))
                             val owned = isOwned(featured)
                             Text(
                                 if (owned) "In library" else "Claim",
