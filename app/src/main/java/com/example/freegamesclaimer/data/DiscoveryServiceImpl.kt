@@ -1,9 +1,12 @@
 package com.example.freegamesclaimer.data
 
+import android.util.Xml
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
+import org.xmlpull.v1.XmlPullParser
+import java.io.StringReader
 import java.net.HttpURLConnection
 import java.net.URL
 
@@ -17,6 +20,7 @@ class DiscoveryServiceImpl : DiscoveryService {
         offers += fetchEpicPromotions()
         offers += fetchSteamFree()
         offers += fetchGogFree()
+        offers += fetchPrimeOffers()
         offers
             .filter { offer ->
                 offer.free && (
@@ -35,6 +39,54 @@ class DiscoveryServiceImpl : DiscoveryService {
         sales
             .filter { !it.free }
             .distinctBy { "${it.store}:${it.title.lowercase()}" }
+    }
+
+    /**
+     * Prime Gaming has no supported public offers API. Use the Prime-specific
+     * LootScraper Atom feed for discovery, but only retain entries whose claim URL
+     * is an official Amazon Luna claims page. No key-site links enter the catalog.
+     */
+    private fun fetchPrimeOffers(): List<FreeOffer> {
+        return try {
+            val xml = httpGet("https://feed.eikowagenknecht.com/lootscraper_amazon_game.xml")
+            val parser = Xml.newPullParser()
+            parser.setInput(StringReader(xml), "UTF-8")
+            val found = mutableListOf<FreeOffer>()
+            var title = ""
+            var externalId = ""
+            var claimUrl = ""
+            var event = parser.eventType
+            while (event != XmlPullParser.END_DOCUMENT) {
+                if (event == XmlPullParser.START_TAG) {
+                    when (parser.name.lowercase()) {
+                        "entry" -> { title = ""; externalId = ""; claimUrl = "" }
+                        "title" -> title = parser.nextText().trim()
+                        "id" -> externalId = parser.nextText().trim()
+                        "link" -> {
+                            val href = parser.getAttributeValue(null, "href")?.trim().orEmpty()
+                            if (href.isNotBlank()) claimUrl = href
+                        }
+                    }
+                } else if (event == XmlPullParser.END_TAG && parser.name.equals("entry", true)) {
+                    val host = runCatching { java.net.URL(claimUrl).host.lowercase() }.getOrDefault("")
+                    if (title.isNotBlank() && host == "luna.amazon.com" && claimUrl.contains("/claims/")) {
+                        val stableId = externalId.ifBlank { claimUrl }
+                        found.add(FreeOffer(
+                            id = "prime-" + stableId.hashCode().toUInt().toString(16),
+                            title = title,
+                            store = "prime",
+                            url = claimUrl,
+                            free = true,
+                            priceLabel = "Included with Prime"
+                        ))
+                    }
+                }
+                event = parser.next()
+            }
+            found.distinctBy { it.id }
+        } catch (_: Exception) {
+            emptyList()
+        }
     }
 
     private fun fetchEpicPromotions(): List<FreeOffer> {
