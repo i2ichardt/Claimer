@@ -88,7 +88,7 @@ private val STORES = listOf(
     StoreDef("epic", "Epic Games Store", "https://www.epicgames.com/id/login"),
     StoreDef("steam", "Steam", "https://store.steampowered.com/login/"),
     StoreDef("gog", "GOG", "https://www.gog.com/en"),
-    StoreDef("prime", "Prime Gaming", "https://luna.amazon.com/")
+    StoreDef("prime", "Prime Gaming", "https://gaming.amazon.com/")
 )
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -152,55 +152,73 @@ fun MainScreen() {
                         scope.launch {
                             busy = true
                             status = "Looking for free games only"
-                            val found = AppGraph.engine.discoverOnly()
-                            refresh()
-                            status = "${found.size} free on Epic, Steam, or GOG"
-                            busy = false
+                            try {
+                                val found = AppGraph.engine.discoverOnly()
+                                refresh()
+                                val storesFound = found.groupBy { ClaimNotifier.storeLabel(it.store) }
+                                    .entries.joinToString(", ") { "${it.value.size} ${it.key}" }
+                                status = if (found.isEmpty()) "No current free offers found" else "Found ${found.size}: $storesFound"
+                            } catch (e: Exception) {
+                                status = e.message ?: "Discovery failed"
+                            } finally {
+                                busy = false
+                            }
                         }
                     },
                     onSearchSales = {
                         scope.launch {
                             busy = true
                             status = "Searching Steam, SteamDB, and GOG sales"
-                            val fromDb = try {
-                                SteamDbScraper(context).scrape()
-                            } catch (_: Exception) {
-                                emptyList()
+                            try {
+                                val fromDb = try {
+                                    SteamDbScraper(context).scrape()
+                                } catch (_: Exception) {
+                                    emptyList()
+                                }
+                                val found = AppGraph.engine.searchSales(fromDb)
+                                refresh()
+                                status = "${found.size} paid sales. Claim now ignores these."
+                            } catch (e: Exception) {
+                                status = e.message ?: "Sale search failed"
+                            } finally {
+                                busy = false
                             }
-                            val found = AppGraph.engine.searchSales(fromDb)
-                            refresh()
-                            status = "${found.size} paid sales. Claim now ignores these."
-                            busy = false
                         }
                     },
                     onClaim = {
                         scope.launch {
                             busy = true
                             status = "Claiming free games"
-                            val summary = AppGraph.engine.run(context)
-                            val actions = AppGraph.repo.pending()
-                            refresh()
-                            val next = actions.firstOrNull()
-                            status = when {
-                                next == null -> "Claimed ${summary.claimed}. Nothing else is free right now."
-                                !AppGraph.vault.hasSession(next.store) && next.store in setOf("gog", "epic") ->
-                                    "Sign in to ${ClaimNotifier.storeLabel(next.store)}, then claim again."
-                                else -> "Claiming ${actions.size} free game(s)."
-                            }
-                            busy = false
-                            if (next != null && AppGraph.vault.hasSession(next.store) || next != null && next.store == "steam") {
-                                context.startActivity(
-                                    Intent(context, EscalationActivity::class.java).apply {
-                                        putExtra(EscalationActivity.EXTRA_STORE, next.store)
-                                        putExtra(EscalationActivity.EXTRA_URL, next.url)
-                                        putExtra(EscalationActivity.EXTRA_TITLE, next.title)
-                                        putStringArrayListExtra(EscalationActivity.EXTRA_URLS, ArrayList(actions.map { it.url }))
-                                        putStringArrayListExtra(EscalationActivity.EXTRA_TITLES, ArrayList(actions.map { it.title }))
-                                        putStringArrayListExtra(EscalationActivity.EXTRA_STORES, ArrayList(actions.map { it.store }))
-                                    }
-                                )
-                            } else if (next != null) {
-                                login = STORES.find { it.id == next.store }
+                            try {
+                                val summary = AppGraph.engine.run(context)
+                                val actions = AppGraph.repo.pending()
+                                refresh()
+                                val next = actions.firstOrNull()
+                                status = when {
+                                    next == null -> "Claimed ${summary.claimed}. Nothing else is free right now."
+                                    !AppGraph.vault.hasSession(next.store) && next.store in setOf("gog", "epic") ->
+                                        "Sign in to ${ClaimNotifier.storeLabel(next.store)}, then claim again."
+                                    else -> "Claiming ${actions.size} free game(s)."
+                                }
+                                if (next != null && (AppGraph.vault.hasSession(next.store) || next.store in setOf("steam", "prime"))) {
+                                    context.startActivity(
+                                        Intent(context, EscalationActivity::class.java).apply {
+                                            putExtra(EscalationActivity.EXTRA_STORE, next.store)
+                                            putExtra(EscalationActivity.EXTRA_URL, next.url)
+                                            putExtra(EscalationActivity.EXTRA_TITLE, next.title)
+                                            putStringArrayListExtra(EscalationActivity.EXTRA_URLS, ArrayList(actions.map { it.url }))
+                                            putStringArrayListExtra(EscalationActivity.EXTRA_TITLES, ArrayList(actions.map { it.title }))
+                                            putStringArrayListExtra(EscalationActivity.EXTRA_STORES, ArrayList(actions.map { it.store }))
+                                            putStringArrayListExtra(EscalationActivity.EXTRA_IDS, ArrayList(actions.map { it.offerId }))
+                                        }
+                                    )
+                                } else if (next != null) {
+                                    login = STORES.find { it.id == next.store }
+                                }
+                            } catch (e: Exception) {
+                                status = e.message ?: "Claim run failed"
+                            } finally {
+                                busy = false
                             }
                         }
                     },
@@ -209,6 +227,8 @@ fun MainScreen() {
                             Intent(context, EscalationActivity::class.java).apply {
                                 putExtra(EscalationActivity.EXTRA_STORE, action.store)
                                 putExtra(EscalationActivity.EXTRA_URL, action.url)
+                                putExtra(EscalationActivity.EXTRA_TITLE, action.title)
+                                putStringArrayListExtra(EscalationActivity.EXTRA_IDS, arrayListOf(action.offerId))
                             }
                         )
                     }
@@ -344,7 +364,7 @@ private fun OffersTab(
             )
             Spacer(Modifier.height(8.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf("all" to "All Stores", "epic" to "Epic Games", "steam" to "Steam", "gog" to "GOG").forEach { (id, label) ->
+                listOf("all" to "All Stores", "epic" to "Epic Games", "steam" to "Steam", "gog" to "GOG", "prime" to "Prime Gaming").forEach { (id, label) ->
                     val on = storeFilter == id
                     Text(
                         label,
@@ -383,7 +403,7 @@ private fun OffersTab(
                                 StoreChip(featured.store)
                                 Text(featured.title, color = Color.White, fontWeight = FontWeight.Black, fontSize = 18.sp)
                                 Text(
-                                    listOfNotNull("Free", ClaimNotifier.storeLabel(featured.store), featured.worthUsd?.let { "was $" + "%.2f".format(it) }).joinToString(" · "),
+                                    listOfNotNull(if (featured.store == "prime") "Included with Prime" else "Free", ClaimNotifier.storeLabel(featured.store), featured.worthUsd?.let { "was $" + "%.2f".format(it) }).joinToString(" · "),
                                     color = Muted,
                                     fontSize = 12.sp
                                 )
@@ -391,7 +411,7 @@ private fun OffersTab(
                         }
                         Spacer(Modifier.height(10.dp))
                         Row(horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                            Text("FREE", color = Color(0xFF042F2E), fontWeight = FontWeight.Black, modifier = Modifier.clip(RoundedCornerShape(50)).background(Color(0xFF34D399)).padding(horizontal = 12.dp, vertical = 6.dp))
+                            Text(if (featured.store == "prime") "PRIME" else "FREE", color = Color(0xFF042F2E), fontWeight = FontWeight.Black, modifier = Modifier.clip(RoundedCornerShape(50)).background(Color(0xFF34D399)).padding(horizontal = 12.dp, vertical = 6.dp))
                             val owned = isOwned(featured)
                             Text(
                                 if (owned) "In library" else "Claim",

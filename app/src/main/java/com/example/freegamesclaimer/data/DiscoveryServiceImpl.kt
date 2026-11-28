@@ -1,9 +1,11 @@
 package com.example.freegamesclaimer.data
 
+import android.util.Xml
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import org.json.JSONArray
 import org.json.JSONObject
+import org.xmlpull.v1.XmlPullParser
+import java.io.StringReader
 import java.net.HttpURLConnection
 import java.net.URL
 
@@ -17,15 +19,17 @@ class DiscoveryServiceImpl : DiscoveryService {
         offers += fetchEpicPromotions()
         offers += fetchSteamFree()
         offers += fetchGogFree()
+        offers += fetchPrimeOffers()
         offers
             .filter { offer ->
                 offer.free && (
                     offer.url.startsWith("https://store.epicgames.com/en-US/p/") ||
                         offer.url.startsWith("https://store.steampowered.com/app/") ||
-                        offer.url.startsWith("https://www.gog.com/en/game/")
+                        offer.url.startsWith("https://www.gog.com/en/game/") ||
+                        (offer.store == "prime" && offer.url.startsWith("https://luna.amazon.com/claims/"))
                     )
             }
-            .distinctBy { "${it.store}:${it.title.lowercase()}" }
+            .distinctBy { "${it.store}:${it.id}" }
     }
 
     suspend fun searchSales(): List<FreeOffer> = withContext(Dispatchers.IO) {
@@ -37,27 +41,51 @@ class DiscoveryServiceImpl : DiscoveryService {
             .distinctBy { "${it.store}:${it.title.lowercase()}" }
     }
 
-    private fun fetchGamerPower(): List<FreeOffer> {
+    /**
+     * Prime Gaming has no supported public offers API. Use the Prime-specific
+     * LootScraper Atom feed for discovery, but only retain entries whose claim URL
+     * is an official Amazon Luna claims page. No key-site links enter the catalog.
+     */
+    private fun fetchPrimeOffers(): List<FreeOffer> {
         return try {
-            val text = httpGet(
-                "https://www.gamerpower.com/api/filter?platform=epic-games-store+steam+gog&type=game"
-            )
-            val arr = JSONArray(text)
-            (0 until arr.length()).mapNotNull { i ->
-                val o = arr.optJSONObject(i) ?: return@mapNotNull null
-                val platforms = o.optString("platforms")
-                FreeOffer(
-                    id = o.opt("id")?.toString() ?: return@mapNotNull null,
-                    title = o.optString("title").ifBlank { return@mapNotNull null },
-                    store = storeFromPlatforms(platforms),
-                    url = o.optString("open_giveaway_url"),
-                    worthUsd = parseWorth(o.optString("worth")),
-                    expiresAt = o.optString("end_date").ifBlank { null },
-                    free = true,
-                    discountPercent = 100,
-                    priceLabel = "Free"
-                )
+            val xml = httpGet("https://feed.eikowagenknecht.com/lootscraper_amazon_game.xml")
+            val parser = Xml.newPullParser()
+            parser.setInput(xml.byteInputStream(Charsets.UTF_8), "UTF-8")
+            val found = mutableListOf<FreeOffer>()
+            var title = ""
+            var externalId = ""
+            var claimUrl = ""
+            var event = parser.eventType
+            while (event != XmlPullParser.END_DOCUMENT) {
+                if (event == XmlPullParser.START_TAG) {
+                    when (parser.name.lowercase()) {
+                        "entry" -> { title = ""; externalId = ""; claimUrl = "" }
+                        "title" -> title = parser.nextText().trim()
+                        "id" -> externalId = parser.nextText().trim()
+                        "link" -> {
+                            val href = parser.getAttributeValue(null, "href")?.trim().orEmpty()
+                            val host = runCatching { java.net.URL(href).host.lowercase() }.getOrDefault("")
+                            if (host == "luna.amazon.com" && href.contains("/claims/")) claimUrl = href
+                        }
+                    }
+                } else if (event == XmlPullParser.END_TAG && parser.name.equals("entry", true)) {
+                    val host = runCatching { java.net.URL(claimUrl).host.lowercase() }.getOrDefault("")
+                    if (title.isNotBlank() && host == "luna.amazon.com" && claimUrl.contains("/claims/")) {
+                        val stableId = externalId.ifBlank { claimUrl }
+                        val cleanTitle = title.substringAfter(" - ", title).trim()
+                        found.add(FreeOffer(
+                            id = "prime-" + stableId.hashCode().toUInt().toString(16),
+                            title = cleanTitle,
+                            store = "prime",
+                            url = claimUrl,
+                            free = true,
+                            priceLabel = "Included with Prime"
+                        ))
+                    }
+                }
+                event = parser.next()
             }
+            found.distinctBy { it.id }
         } catch (_: Exception) {
             emptyList()
         }
@@ -127,7 +155,12 @@ class DiscoveryServiceImpl : DiscoveryService {
                 "https://store.steampowered.com/search/results/?start=0&count=100&infinite=1&specials=1&sort_by=Price_ASC&cc=us&l=english"
             )
             val html = JSONObject(text).optString("results_html")
-            parseSteamSearch(html).filter { it.free && it.discountPercent == 100 }
+            parseSteamSearch(html)
+                .filter { it.free && it.discountPercent == 100 }
+                .map { offer ->
+                    val appId = Regex("""/app/(\d+)""").find(offer.url)?.groupValues?.getOrNull(1)
+                    offer.copy(packageId = appId?.let(::resolveSteamPackageId))
+                }
         } catch (_: Exception) {
             emptyList()
         }
@@ -163,6 +196,23 @@ class DiscoveryServiceImpl : DiscoveryService {
             }
         } catch (_: Exception) {
             emptyList()
+        }
+    }
+
+    /**
+     * Steam search exposes an app ID, not the package ID required by addfreelicense.
+     * Resolve only unambiguous single-package apps; unresolved apps go to browser review.
+     */
+    private fun resolveSteamPackageId(appId: String): String? {
+        return try {
+            val text = httpGet("https://store.steampowered.com/api/appdetails?appids=$appId&cc=us&l=en")
+            val root = JSONObject(text).optJSONObject(appId) ?: return null
+            if (!root.optBoolean("success")) return null
+            val packages = root.optJSONObject("data")?.optJSONArray("packages") ?: return null
+            if (packages.length() != 1) return null
+            packages.opt(0)?.toString()?.takeIf { it.toLongOrNull() != null }
+        } catch (_: Exception) {
+            null
         }
     }
 
@@ -273,24 +323,19 @@ class DiscoveryServiceImpl : DiscoveryService {
             ?.optJSONObject("totalPrice")
             ?.optInt("discountPrice", -1) ?: -1
         if (discountPrice != 0) return false
-        val current = element.optJSONObject("promotions")?.optJSONArray("promotionalOffers") ?: return false
-        return current.length() > 0
-    }
-
-    private fun storeFromPlatforms(platforms: String): String {
-        val p = platforms.lowercase()
-        return when {
-            "epic" in p -> "epic"
-            "steam" in p -> "steam"
-            "gog" in p -> "gog"
-            "prime" in p || "amazon" in p -> "prime"
-            else -> "other"
+        val groups = element.optJSONObject("promotions")?.optJSONArray("promotionalOffers") ?: return false
+        val now = java.time.Instant.now()
+        for (i in 0 until groups.length()) {
+            val group = groups.optJSONObject(i) ?: continue
+            val offers = group.optJSONArray("promotionalOffers") ?: continue
+            for (j in 0 until offers.length()) {
+                val promotion = offers.optJSONObject(j) ?: continue
+                val start = runCatching { java.time.Instant.parse(promotion.optString("startDate")) }.getOrNull() ?: continue
+                val end = runCatching { java.time.Instant.parse(promotion.optString("endDate")) }.getOrNull() ?: continue
+                if (!now.isBefore(start) && now.isBefore(end)) return true
+            }
         }
-    }
-
-    private fun parseWorth(raw: String): Double? {
-        val digits = raw.filter { it.isDigit() || it == '.' }
-        return digits.toDoubleOrNull()
+        return false
     }
 
     private fun unescape(value: String): String {
@@ -304,7 +349,7 @@ class DiscoveryServiceImpl : DiscoveryService {
         val conn = URL(url).openConnection() as HttpURLConnection
         conn.requestMethod = "GET"
         conn.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 14) FreeGamesClaimer/0.1.1")
-        conn.setRequestProperty("Accept", "application/json,text/html")
+        conn.setRequestProperty("Accept", "application/json,application/atom+xml,application/xml,text/html,*/*")
         conn.connectTimeout = 15000
         conn.readTimeout = 20000
         val stream = if (conn.responseCode >= 400) conn.errorStream else conn.inputStream

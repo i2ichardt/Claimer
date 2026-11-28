@@ -30,6 +30,7 @@ class AppRepository(context: Context) {
                     put("discountPercent", o.discountPercent ?: JSONObject.NULL)
                     put("priceLabel", o.priceLabel ?: JSONObject.NULL)
                     put("imageUrl", o.imageUrl ?: JSONObject.NULL)
+                    put("packageId", o.packageId ?: JSONObject.NULL)
                 })
             }
         }.toString())
@@ -51,7 +52,8 @@ class AppRepository(context: Context) {
                 free = o.optBoolean("free", false),
                 discountPercent = if (o.isNull("discountPercent")) null else o.optInt("discountPercent"),
                 priceLabel = if (o.isNull("priceLabel")) null else o.optString("priceLabel"),
-                imageUrl = if (o.isNull("imageUrl")) null else o.optString("imageUrl").ifBlank { null }
+                imageUrl = if (o.isNull("imageUrl")) null else o.optString("imageUrl").ifBlank { null },
+                packageId = if (o.isNull("packageId")) null else o.optString("packageId").ifBlank { null }
             )
         }
     }
@@ -96,7 +98,7 @@ class AppRepository(context: Context) {
     }
 
     fun alreadyClaimed(offerId: String, title: String = "", store: String = "", url: String = ""): Boolean =
-        logs().any { it.outcome == "CLAIMED" && sameGame(it, offerId, title, url) }
+        logs().any { it.outcome == "CLAIMED" && sameGame(it, offerId, title, url, store) }
 
     fun reconcileClaims(offers: List<FreeOffer>) = synchronized(lock) {
         val named = logs().map { entry ->
@@ -127,13 +129,14 @@ class AppRepository(context: Context) {
         }.toString())
     }
 
-    private fun sameGame(entry: ClaimLogEntry, offerId: String, title: String, url: String): Boolean {
+    private fun sameGame(entry: ClaimLogEntry, offerId: String, title: String, url: String, store: String = ""): Boolean {
         if (entry.offerId.isNotBlank() && entry.offerId == offerId) return true
         val left = gameKey(entry.url) ?: gameKey(entry.offerId)
         val right = gameKey(url) ?: gameKey(offerId)
         if (left != null && left == right) return true
         val entryTitle = entry.title.trim()
         return title.isNotBlank() &&
+            (entry.store.isBlank() || store.isBlank() || entry.store.equals(store, true)) &&
             !entryTitle.equals("Free game", true) &&
             entryTitle.equals(title, ignoreCase = true)
     }
@@ -186,6 +189,7 @@ class AppRepository(context: Context) {
                     put("store", a.store)
                     put("title", a.title)
                     put("url", a.url)
+                    put("offerId", a.offerId)
                 })
             }
         }.toString())
@@ -198,8 +202,13 @@ class AppRepository(context: Context) {
             val o = arr.optJSONObject(i) ?: return@mapNotNull null
             val url = o.optString("url")
             if (url.isBlank()) return@mapNotNull null
-            PendingAction(o.optString("store"), o.optString("title"), url)
+            PendingAction(o.optString("store"), o.optString("title"), url, o.optString("offerId"))
         }
+    }
+
+    fun removePending(offerId: String) = synchronized(lock) {
+        if (offerId.isBlank()) return@synchronized
+        savePending(pending().filterNot { it.offerId == offerId })
     }
 
     fun keepOfficialOnly() = synchronized(lock) {
@@ -235,6 +244,7 @@ class AppRepository(context: Context) {
             }
             "store.steampowered.com" -> Regex("/app/\\d+").containsMatchIn(url)
             "www.gog.com" -> url.contains("/game/")
+            "gaming.amazon.com", "luna.amazon.com" -> url.contains("/detail/") || url.contains("/claims/")
             else -> false
         }
     }
@@ -253,6 +263,7 @@ class AppRepository(context: Context) {
                 put("discountPercent", o.discountPercent ?: JSONObject.NULL)
                 put("priceLabel", o.priceLabel ?: JSONObject.NULL)
                 put("imageUrl", o.imageUrl ?: JSONObject.NULL)
+                put("packageId", o.packageId ?: JSONObject.NULL)
             })
         }
     }.toString()

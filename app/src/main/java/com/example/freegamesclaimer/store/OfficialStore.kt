@@ -15,6 +15,8 @@ fun isOfficialStoreUrl(url: String): Boolean {
         }
         "store.steampowered.com" -> Regex("/app/\\d+").containsMatchIn(url)
         "www.gog.com", "gog.com" -> url.contains("/game/")
+        "gaming.amazon.com" -> true
+        "luna.amazon.com" -> url.contains("/claims/")
         else -> false
     }
 }

@@ -39,8 +39,9 @@ class EscalationActivity : ComponentActivity() {
     private var urls = listOf<String>()
     private var titles = listOf<String>()
     private var stores = listOf<String>()
+    private var offerIds = listOf<String>()
     private var mainPage: WebView? = null
-    private var status by mutableStateOf("Pressing Get, then Add to Library.")
+    private var status by mutableStateOf("Complete the store claim. Only the safe library step may be automated.")
 
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -52,6 +53,7 @@ class EscalationActivity : ComponentActivity() {
         titles = intent.getStringArrayListExtra(EXTRA_TITLES)
             ?: listOf(intent.getStringExtra(EXTRA_TITLE) ?: "Free game")
         stores = intent.getStringArrayListExtra(EXTRA_STORES) ?: List(urls.size) { storeId }
+        offerIds = intent.getStringArrayListExtra(EXTRA_IDS) ?: List(urls.size) { "" }
         setContent {
             Column(Modifier.fillMaxSize()) {
                 Text(status, modifier = Modifier.padding(16.dp))
@@ -62,6 +64,10 @@ class EscalationActivity : ComponentActivity() {
                     },
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp)
                 ) { Text("Save session and close") }
+                Button(
+                    onClick = { confirmCurrentClaim() },
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp)
+                ) { Text("I claimed this game") }
                 AndroidView(
                     modifier = Modifier.fillMaxSize(),
                     factory = { context ->
@@ -119,8 +125,16 @@ class EscalationActivity : ComponentActivity() {
             webChromeClient = chrome
             webViewClient = object : WebViewClient() {
                 override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
-                    view.loadUrl(request.url.toString())
-                    return true
+                    val host = request.url.host?.lowercase().orEmpty()
+                    val allowed = listOf(
+                        "epicgames.com", "steampowered.com", "steamcommunity.com",
+                        "gog.com", "amazon.com", "amazon.co.uk"
+                    ).any { host == it || host.endsWith(".$it") }
+                    if (!allowed) {
+                        status = "Blocked navigation to an unrelated site: $host"
+                        return true
+                    }
+                    return false
                 }
 
                 override fun onPageFinished(view: WebView?, finishedUrl: String?) {
@@ -161,8 +175,9 @@ class EscalationActivity : ComponentActivity() {
             statusLine.startsWith("OWNED") -> {
                 status = "$title is already in the library."
                 AppGraph.repo.addLog(
-                    ClaimLogEntry(0L, url, title, store, System.currentTimeMillis(), "CLAIMED", "In library", url)
+                    ClaimLogEntry(0L, offerIds.getOrElse(queueIndex) { url }, title, store, System.currentTimeMillis(), "CLAIMED", "Ownership confirmed in store page", url)
                 )
+                AppGraph.repo.removePending(offerIds.getOrElse(queueIndex) { "" })
                 advance()
             }
             statusLine.startsWith("CAPTCHA") -> {
@@ -175,19 +190,28 @@ class EscalationActivity : ComponentActivity() {
                 handler.postDelayed({ tick(view, gen) }, 1500)
             }
             attempts >= 8 -> {
-                status = "Stopped on $title. The error log has the page details."
-                ClaimReport.append(this, title, url, "timeout $statusLine")
-                AppGraph.repo.addLog(
-                    ClaimLogEntry(0L, url, title, store, System.currentTimeMillis(), "FAILED", statusLine, url)
-                )
-                advance()
+                status = "Waiting for you to finish the claim for $title. Tap I claimed this game after the store confirms it."
+                ClaimReport.append(this, title, url, "manual claim required: $statusLine")
             }
             else -> {
                 attempts++
-                if (statusLine.startsWith("CLICKED:get")) status = "Clicked Get for $title"
                 handler.postDelayed({ tick(view, gen) }, 1200)
             }
         }
+    }
+
+    private fun confirmCurrentClaim() {
+        if (queueIndex >= urls.size) return
+        val url = urls[queueIndex]
+        val title = titles.getOrElse(queueIndex) { "Free game" }
+        val store = stores.getOrElse(queueIndex) { "epic" }
+        val offerId = offerIds.getOrElse(queueIndex) { "" }
+        AppGraph.repo.addLog(
+            ClaimLogEntry(0L, offerId.ifBlank { url }, title, store, System.currentTimeMillis(), "CLAIMED", "User confirmed claim in store", url)
+        )
+        AppGraph.repo.removePending(offerId)
+        status = "$title marked as claimed."
+        advance()
     }
 
     private fun advance() {
@@ -203,9 +227,10 @@ class EscalationActivity : ComponentActivity() {
 
     private fun saveCookies(storeId: String, url: String) {
         val raw = CookieManager.getInstance().getCookie(url).orEmpty()
+        val host = runCatching { android.net.Uri.parse(url).host?.lowercase().orEmpty() }.getOrDefault("")
         val map = raw.split(';').map { it.trim() }.filter { it.contains('=') }.associate {
             val parts = it.split('=', limit = 2)
-            parts[0] to parts.getOrElse(1) { "" }
+            "$host::${parts[0]}" to parts.getOrElse(1) { "" }
         }
         if (map.isNotEmpty()) AppGraph.vault.saveCookies(storeId, map)
     }
@@ -224,6 +249,7 @@ class EscalationActivity : ComponentActivity() {
         const val EXTRA_URLS = "urls"
         const val EXTRA_TITLES = "titles"
         const val EXTRA_STORES = "stores"
+        const val EXTRA_IDS = "offer_ids"
         private const val MATCH = ViewGroup.LayoutParams.MATCH_PARENT
         private const val CHROME_MOBILE =
             "Mozilla/5.0 (Linux; Android 14; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36"
@@ -231,12 +257,15 @@ class EscalationActivity : ComponentActivity() {
             (function(){
               var html = document.body ? document.body.innerHTML : '';
               var visible = document.body ? document.body.innerText.toLowerCase() : '';
-              if (visible.indexOf('in library') >= 0 || visible.indexOf('already in your library') >= 0) return 'OWNED';
               if (/hcaptcha|arkoselabs|recaptcha|captcha-widget|verify you are human/i.test(html)) return 'CAPTCHA';
               var nodes = document.querySelectorAll('button, [role="button"]');
               var seen = [];
-              function label(node){ return (node.innerText || '').replace(/\s+/g, ' ').trim().toLowerCase(); }
-              var order = ['add to library', 'place order', 'continue', 'confirm', 'get for free', 'get'];
+              function label(node){ return (node.innerText || node.getAttribute('aria-label') || '').replace(/\s+/g, ' ').trim().toLowerCase(); }
+              for (var own = 0; own < nodes.length; own++) {
+                var ownedLabel = label(nodes[own]);
+                if (ownedLabel === 'in library' || ownedLabel === 'owned') return 'OWNED';
+              }
+              var order = ['add to library'];
               for (var i = 0; i < nodes.length; i++) {
                 var text = label(nodes[i]);
                 if (text) seen.push(text);
@@ -244,8 +273,8 @@ class EscalationActivity : ComponentActivity() {
               for (var j = 0; j < order.length; j++) {
                 for (var k = 0; k < nodes.length; k++) {
                   var text = label(nodes[k]);
-                  if (!text || text.indexOf('buy') === 0 || text.indexOf('wishlist') >= 0) continue;
-                  if (text === order[j] || text.indexOf(order[j] + ' ') === 0) {
+                  if (!text || nodes[k].disabled || nodes[k].getAttribute('aria-disabled') === 'true') continue;
+                  if (text === order[j]) {
                     nodes[k].click();
                     return 'CLICKED:' + order[j] + ' buttons=' + seen.slice(0, 8).join(' | ');
                   }

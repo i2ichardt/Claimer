@@ -11,7 +11,8 @@ data class FreeOffer(
     val free: Boolean = false,
     val discountPercent: Int? = null,
     val priceLabel: String? = null,
-    val imageUrl: String? = null
+    val imageUrl: String? = null,
+    val packageId: String? = null
 )
 
 data class ClaimLogEntry(
@@ -28,7 +29,8 @@ data class ClaimLogEntry(
 data class PendingAction(
     val store: String,
     val title: String,
-    val url: String
+    val url: String,
+    val offerId: String = ""
 )
 
 data class ExternalKey(
