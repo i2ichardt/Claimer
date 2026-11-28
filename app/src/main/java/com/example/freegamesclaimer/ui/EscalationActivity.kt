@@ -214,9 +214,10 @@ class EscalationActivity : ComponentActivity() {
 
     private fun saveCookies(storeId: String, url: String) {
         val raw = CookieManager.getInstance().getCookie(url).orEmpty()
+        val host = runCatching { android.net.Uri.parse(url).host?.lowercase().orEmpty() }.getOrDefault("")
         val map = raw.split(';').map { it.trim() }.filter { it.contains('=') }.associate {
             val parts = it.split('=', limit = 2)
-            parts[0] to parts.getOrElse(1) { "" }
+            "$host::${parts[0]}" to parts.getOrElse(1) { "" }
         }
         if (map.isNotEmpty()) AppGraph.vault.saveCookies(storeId, map)
     }
