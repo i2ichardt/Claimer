@@ -399,7 +399,10 @@ class DiscoveryServiceImpl : DiscoveryService {
                     conn.connectTimeout = 5000
                     conn.readTimeout = 5000
                     conn.connect()
-                    conn.url.toString()
+                    val html = conn.inputStream.bufferedReader().use { it.readText() }
+                    val canonical = Regex("""<link\s+rel=["']canonical["']\s+href=["']([^"']+)["']""", RegexOption.IGNORE_CASE).find(html)?.groupValues?.getOrNull(1)
+                        ?: Regex("""<meta\s+property=["']og:url["']\s+content=["']([^"']+)["']""", RegexOption.IGNORE_CASE).find(html)?.groupValues?.getOrNull(1)
+                    canonical ?: conn.url.toString()
                 }.getOrDefault(openUrl)
 
                 val store = when {
