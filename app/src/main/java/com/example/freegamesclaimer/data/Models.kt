@@ -7,7 +7,10 @@ data class FreeOffer(
     val url: String,
     val worthUsd: Double? = null,
     val expiresAt: String? = null,
-    val isMobile: Boolean = false
+    val isMobile: Boolean = false,
+    val free: Boolean = false,
+    val discountPercent: Int? = null,
+    val priceLabel: String? = null
 )
 
 data class ClaimLogEntry(
@@ -17,7 +20,14 @@ data class ClaimLogEntry(
     val store: String,
     val timestamp: Long,
     val outcome: String,
-    val detail: String? = null
+    val detail: String? = null,
+    val url: String? = null
+)
+
+data class PendingAction(
+    val store: String,
+    val title: String,
+    val url: String
 )
 
 data class ExternalKey(
@@ -28,13 +38,6 @@ data class ExternalKey(
     val redeemCode: String,
     val redeemUrl: String,
     val status: String = "PENDING"
-)
-
-data class StoreLink(
-    val id: String,
-    val name: String,
-    val loginUrl: String,
-    val connected: Boolean
 )
 
 interface DiscoveryService {

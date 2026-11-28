@@ -5,6 +5,7 @@ import com.example.freegamesclaimer.data.AppRepository
 import com.example.freegamesclaimer.data.ClaimLogEntry
 import com.example.freegamesclaimer.data.DiscoveryServiceImpl
 import com.example.freegamesclaimer.data.FreeOffer
+import com.example.freegamesclaimer.data.PendingAction
 import com.example.freegamesclaimer.notification.ClaimNotifier
 import com.example.freegamesclaimer.vault.SecureVault
 
@@ -12,7 +13,8 @@ data class ClaimRunSummary(
     val discovered: Int,
     val claimed: Int,
     val escalated: Int,
-    val skipped: Int
+    val skipped: Int,
+    val firstAction: PendingAction? = null
 )
 
 /**
@@ -27,9 +29,19 @@ class ClaimEngine(
     private val steam: SteamClaimer = SteamClaimer()
 ) {
     suspend fun discoverOnly(): List<FreeOffer> {
-        val offers = discovery.discoverOffers()
+        val offers = discovery.discoverOffers().filter { it.free }
         repo.saveOffers(offers)
         return offers
+    }
+
+    suspend fun searchSales(steamDb: List<FreeOffer> = emptyList()): List<FreeOffer> {
+        val sales = (discovery.searchSales() + steamDb).filter { !it.free }
+        val freeFromSales = steamDb.filter { it.free }
+        if (freeFromSales.isNotEmpty()) {
+            repo.saveOffers((repo.offers() + freeFromSales).distinctBy { "${it.store}:${it.title.lowercase()}" })
+        }
+        repo.saveSales(sales)
+        return sales
     }
 
     suspend fun run(context: Context): ClaimRunSummary {
@@ -37,10 +49,11 @@ class ClaimEngine(
         var claimed = 0
         var escalated = 0
         var skipped = 0
-        val escalations = linkedMapOf<String, String>()
+        val escalations = mutableListOf<PendingAction>()
 
-        for (offer in offers) {
-            if (offer.store == "other" || offer.url.isBlank()) {
+        for (raw in offers) {
+            val offer = raw.copy(url = resolveClaimUrl(raw.url))
+            if (!offer.free || offer.store == "other" || offer.url.isBlank()) {
                 skipped++
                 continue
             }
@@ -51,40 +64,42 @@ class ClaimEngine(
             when (offer.store) {
                 "gog" -> if (claimGog(offer)) claimed++ else {
                     escalated++
-                    escalations.putIfAbsent("gog", offer.url.ifBlank { "https://www.gog.com/giveaway/claim" })
+                    escalations.add(PendingAction("gog", offer.title, offer.url.ifBlank { "https://www.gog.com/giveaway/claim" }))
                 }
                 "steam" -> when (claimSteam(offer)) {
                     SteamResult.CLAIMED -> claimed++
                     SteamResult.SKIPPED -> skipped++
                     SteamResult.ESCALATE -> {
                         escalated++
-                        escalations.putIfAbsent("steam", offer.url)
+                        escalations.add(PendingAction("steam", offer.title, offer.url))
                     }
                 }
                 "epic" -> {
                     escalated++
-                    log(offer, "NEEDS_BROWSER", "Epic checkout usually needs a captcha on this device")
-                    escalations.putIfAbsent("epic", offer.url.ifBlank { "https://store.epicgames.com/free-games" })
+                    log(offer, "NEEDS_BROWSER", "Open the Epic page and tap Get")
+                    escalations.add(PendingAction("epic", offer.title, offer.url.ifBlank { "https://store.epicgames.com/free-games" }))
                 }
                 "prime" -> {
                     escalated++
-                    log(offer, "NEEDS_BROWSER", "Prime keys are claimed on the Luna claims page")
-                    escalations.putIfAbsent("prime", "https://luna.amazon.com/claims/home")
+                    log(offer, "NEEDS_BROWSER", "Open Prime Gaming and claim the key")
+                    escalations.add(PendingAction("prime", offer.title, "https://luna.amazon.com/claims/home"))
                 }
                 else -> skipped++
             }
         }
 
-        escalations.forEach { (store, url) ->
-            ClaimNotifier.postEscalation(context, store, url)
+        val pending = escalations.distinctBy { it.url }
+        repo.savePending(pending)
+        if (pending.isNotEmpty()) {
+            ClaimNotifier.postNeedsYou(context, pending.size)
         }
-        return ClaimRunSummary(offers.size, claimed, escalated, skipped)
+        return ClaimRunSummary(offers.size, claimed, escalated, skipped, pending.firstOrNull())
     }
 
     private suspend fun claimGog(offer: FreeOffer): Boolean {
         val cookies = vault.loadCookies("gog")
         if (cookies.isEmpty()) {
-            log(offer, "NEEDS_LOGIN", "Connect GOG first")
+            log(offer, "NEEDS_LOGIN", "Sign in to GOG, then open this page")
             return false
         }
         val result = gog.claim(cookies)
@@ -102,8 +117,15 @@ class ClaimEngine(
     private suspend fun claimSteam(offer: FreeOffer): SteamResult {
         val subId = steamSubId(offer.url)
         val cookies = vault.loadCookies("steam")
+        val steamPage = hostOf(offer.url).contains("steampowered.com")
         if (subId == null || cookies.isEmpty()) {
-            log(offer, "NEEDS_BROWSER", if (subId == null) "No Steam package id in the offer URL" else "Connect Steam first")
+            val detail = when {
+                !steamPage -> "Open the giveaway page and redeem the key"
+                cookies.isEmpty() -> "Sign in to Steam, then open this page"
+                else -> "Open the Steam page to add the free license"
+            }
+            val outcome = if (cookies.isEmpty() && steamPage) "NEEDS_LOGIN" else "NEEDS_BROWSER"
+            log(offer, outcome, detail)
             return SteamResult.ESCALATE
         }
         if (repo.steamActivationsInWindow() >= 25) {
@@ -130,7 +152,8 @@ class ClaimEngine(
                 store = offer.store,
                 timestamp = System.currentTimeMillis(),
                 outcome = outcome,
-                detail = detail
+                detail = detail,
+                url = offer.url
             )
         )
     }

@@ -16,12 +16,12 @@ jobs:
       - name: Publish GitHub release
         uses: softprops/action-gh-release@v2
         with:
-          files: dist/claimer-0.1.0-release.apk
-          tag_name: v0.1.0
-          name: Claimer 0.1.0
+          files: dist/claimer-0.1.1-release.apk
+          tag_name: v0.1.1
+          name: Claimer 0.1.1
           body: |
-            Sideload build of Free Games Claimer 0.1.0.
-            Signed with the debug key so it can be installed directly. Not a Play Store upload.
+            Sideload build of Free Games Claimer 0.1.1.
+            Claim now opens the real store or key page instead of only writing a log.
           draft: false
           prerelease: true
           fail_on_unmatched_files: true

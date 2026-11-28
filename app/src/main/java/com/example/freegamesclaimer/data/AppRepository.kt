@@ -4,6 +4,7 @@ import android.content.Context
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
+import java.util.concurrent.atomic.AtomicLong
 
 /**
  * On-device catalog, claim history, and external key vault.
@@ -12,6 +13,7 @@ import java.io.File
 class AppRepository(context: Context) {
     private val dir = File(context.filesDir, "claimer").apply { mkdirs() }
     private val lock = Any()
+    private val logIds = AtomicLong(System.currentTimeMillis() * 1000)
 
     fun saveOffers(offers: List<FreeOffer>) = synchronized(lock) {
         write("offers.json", JSONArray().apply {
@@ -24,6 +26,9 @@ class AppRepository(context: Context) {
                     put("worthUsd", o.worthUsd ?: JSONObject.NULL)
                     put("expiresAt", o.expiresAt ?: JSONObject.NULL)
                     put("isMobile", o.isMobile)
+                    put("free", o.free)
+                    put("discountPercent", o.discountPercent ?: JSONObject.NULL)
+                    put("priceLabel", o.priceLabel ?: JSONObject.NULL)
                 })
             }
         }.toString())
@@ -41,14 +46,19 @@ class AppRepository(context: Context) {
                 url = o.optString("url"),
                 worthUsd = if (o.isNull("worthUsd")) null else o.optDouble("worthUsd"),
                 expiresAt = if (o.isNull("expiresAt")) null else o.optString("expiresAt"),
-                isMobile = o.optBoolean("isMobile")
+                isMobile = o.optBoolean("isMobile"),
+                free = o.optBoolean("free", false),
+                discountPercent = if (o.isNull("discountPercent")) null else o.optInt("discountPercent"),
+                priceLabel = if (o.isNull("priceLabel")) null else o.optString("priceLabel")
             )
         }
     }
 
     fun addLog(entry: ClaimLogEntry) = synchronized(lock) {
-        val current = logs().toMutableList()
-        current.add(0, entry.copy(id = System.currentTimeMillis()))
+        val current = logs()
+            .filterNot { it.offerId == entry.offerId && it.outcome != "CLAIMED" }
+            .toMutableList()
+        current.add(0, entry.copy(id = logIds.incrementAndGet()))
         write("logs.json", JSONArray().apply {
             current.take(200).forEach { e ->
                 put(JSONObject().apply {
@@ -59,6 +69,7 @@ class AppRepository(context: Context) {
                     put("timestamp", e.timestamp)
                     put("outcome", e.outcome)
                     put("detail", e.detail ?: JSONObject.NULL)
+                    put("url", e.url ?: JSONObject.NULL)
                 })
             }
         }.toString())
@@ -76,7 +87,8 @@ class AppRepository(context: Context) {
                 store = o.optString("store"),
                 timestamp = o.optLong("timestamp"),
                 outcome = o.optString("outcome"),
-                detail = if (o.isNull("detail")) null else o.optString("detail")
+                detail = if (o.isNull("detail")) null else o.optString("detail"),
+                url = if (o.isNull("url")) null else o.optString("url").ifBlank { null }
             )
         }
     }
@@ -103,6 +115,74 @@ class AppRepository(context: Context) {
                 redeemCode = o.optString("redeemCode"),
                 redeemUrl = o.optString("redeemUrl"),
                 status = o.optString("status", "PENDING")
+            )
+        }
+    }
+
+    fun saveSales(offers: List<FreeOffer>) = synchronized(lock) {
+        write("sales.json", encodeOffers(offers))
+    }
+
+    fun sales(): List<FreeOffer> = synchronized(lock) {
+        decodeOffers(read("sales.json"))
+    }
+
+    fun savePending(actions: List<PendingAction>) = synchronized(lock) {
+        write("pending.json", JSONArray().apply {
+            actions.forEach { a ->
+                put(JSONObject().apply {
+                    put("store", a.store)
+                    put("title", a.title)
+                    put("url", a.url)
+                })
+            }
+        }.toString())
+    }
+
+    fun pending(): List<PendingAction> = synchronized(lock) {
+        val text = read("pending.json") ?: return emptyList()
+        val arr = JSONArray(text)
+        (0 until arr.length()).mapNotNull { i ->
+            val o = arr.optJSONObject(i) ?: return@mapNotNull null
+            val url = o.optString("url")
+            if (url.isBlank()) return@mapNotNull null
+            PendingAction(o.optString("store"), o.optString("title"), url)
+        }
+    }
+
+    private fun encodeOffers(offers: List<FreeOffer>): String = JSONArray().apply {
+        offers.forEach { o ->
+            put(JSONObject().apply {
+                put("id", o.id)
+                put("title", o.title)
+                put("store", o.store)
+                put("url", o.url)
+                put("worthUsd", o.worthUsd ?: JSONObject.NULL)
+                put("expiresAt", o.expiresAt ?: JSONObject.NULL)
+                put("isMobile", o.isMobile)
+                put("free", o.free)
+                put("discountPercent", o.discountPercent ?: JSONObject.NULL)
+                put("priceLabel", o.priceLabel ?: JSONObject.NULL)
+            })
+        }
+    }.toString()
+
+    private fun decodeOffers(text: String?): List<FreeOffer> {
+        if (text.isNullOrBlank()) return emptyList()
+        val arr = JSONArray(text)
+        return (0 until arr.length()).mapNotNull { i ->
+            val o = arr.optJSONObject(i) ?: return@mapNotNull null
+            FreeOffer(
+                id = o.optString("id"),
+                title = o.optString("title"),
+                store = o.optString("store"),
+                url = o.optString("url"),
+                worthUsd = if (o.isNull("worthUsd")) null else o.optDouble("worthUsd"),
+                expiresAt = if (o.isNull("expiresAt")) null else o.optString("expiresAt"),
+                isMobile = o.optBoolean("isMobile"),
+                free = o.optBoolean("free", false),
+                discountPercent = if (o.isNull("discountPercent")) null else o.optInt("discountPercent"),
+                priceLabel = if (o.isNull("priceLabel")) null else o.optString("priceLabel")
             )
         }
     }

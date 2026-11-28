@@ -9,7 +9,7 @@ import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import com.example.freegamesclaimer.R
-import com.example.freegamesclaimer.ui.EscalationActivity
+import com.example.freegamesclaimer.MainActivity
 
 object ClaimNotifier {
     const val CHANNEL_ID = "claim_escalation"
@@ -26,31 +26,33 @@ object ClaimNotifier {
         context.getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
     }
 
-    fun postEscalation(context: Context, storeId: String, url: String) {
+    fun postNeedsYou(context: Context, count: Int) {
         ensureChannel(context)
-        val open = Intent(context, EscalationActivity::class.java).apply {
-            putExtra(EscalationActivity.EXTRA_STORE, storeId)
-            putExtra(EscalationActivity.EXTRA_URL, url)
-            flags = Intent.FLAG_ACTIVITY_NEW_TASK
+        val open = Intent(context, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
         }
         val pending = PendingIntent.getActivity(
             context,
-            storeId.hashCode(),
+            42,
             open,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
         val notification = NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_stat_claim)
-            .setContentTitle(storeLabel(storeId) + " needs you")
-            .setContentText("Tap to finish this claim on your phone")
+            .setContentTitle(if (count == 1) "1 free game needs a tap" else "$count free games need a tap")
+            .setContentText("Open the app and press Open checkout")
+            .setStyle(
+                NotificationCompat.BigTextStyle().bigText(
+                    "Open the app and press Open checkout on each game. The button is on the Offers tab."
+                )
+            )
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setAutoCancel(true)
             .setContentIntent(pending)
             .build()
         try {
-            NotificationManagerCompat.from(context).notify(storeId.hashCode(), notification)
+            NotificationManagerCompat.from(context).notify(42, notification)
         } catch (_: SecurityException) {
-            // Notification permission not granted yet.
         }
     }
 

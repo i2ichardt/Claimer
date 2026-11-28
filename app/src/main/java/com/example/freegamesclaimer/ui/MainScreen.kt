@@ -4,11 +4,13 @@ import android.Manifest
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -19,6 +21,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -48,6 +51,8 @@ import com.example.freegamesclaimer.AppGraph
 import com.example.freegamesclaimer.data.ClaimLogEntry
 import com.example.freegamesclaimer.data.ExternalKey
 import com.example.freegamesclaimer.data.FreeOffer
+import com.example.freegamesclaimer.data.PendingAction
+import com.example.freegamesclaimer.data.SteamDbScraper
 import com.example.freegamesclaimer.notification.ClaimNotifier
 import com.example.freegamesclaimer.worker.WorkScheduler
 import kotlinx.coroutines.launch
@@ -71,7 +76,9 @@ fun MainScreen() {
     var tab by remember { mutableIntStateOf(0) }
     var status by remember { mutableStateOf("Connect a store, then claim. Sessions stay on this phone.") }
     var busy by remember { mutableStateOf(false) }
-    var offers by remember { mutableStateOf(AppGraph.repo.offers()) }
+    var offers by remember { mutableStateOf(AppGraph.repo.offers().filter { it.free }) }
+    var sales by remember { mutableStateOf(AppGraph.repo.sales()) }
+    var pending by remember { mutableStateOf(AppGraph.repo.pending()) }
     var logs by remember { mutableStateOf(AppGraph.repo.logs()) }
     var keys by remember { mutableStateOf(AppGraph.repo.keys()) }
     var connected by remember { mutableStateOf(STORES.associate { it.id to AppGraph.vault.hasSession(it.id) }) }
@@ -92,7 +99,9 @@ fun MainScreen() {
     }
 
     fun refresh() {
-        offers = AppGraph.repo.offers()
+        offers = AppGraph.repo.offers().filter { it.free }
+        sales = AppGraph.repo.sales()
+        pending = AppGraph.repo.pending()
         logs = AppGraph.repo.logs()
         keys = AppGraph.repo.keys()
         connected = STORES.associate { it.id to AppGraph.vault.hasSession(it.id) }
@@ -120,22 +129,75 @@ fun MainScreen() {
                 LinearProgressIndicator(Modifier.fillMaxWidth())
             }
             Spacer(Modifier.height(8.dp))
+            Box(Modifier.weight(1f).fillMaxWidth()) {
             when (tab) {
-                0 -> OffersTab(offers, busy, onDiscover = {
-                    scope.launch {
-                        busy = true
-                        status = "Checking GamerPower and Epic…"
-                        val found = AppGraph.engine.discoverOnly()
-                        refresh()
-                        status = "Found ${found.size} offers. Data via GamerPower.com"
-                        busy = false
+                0 -> OffersTab(
+                    offers = offers,
+                    sales = sales,
+                    pending = pending,
+                    busy = busy,
+                    onDiscover = {
+                        scope.launch {
+                            busy = true
+                            status = "Looking for free games only"
+                            val found = AppGraph.engine.discoverOnly()
+                            refresh()
+                            status = "${found.size} free games. Data via GamerPower.com"
+                            busy = false
+                        }
+                    },
+                    onSearchSales = {
+                        scope.launch {
+                            busy = true
+                            status = "Searching Steam, SteamDB, and GOG sales"
+                            val fromDb = try {
+                                SteamDbScraper(context).scrape()
+                            } catch (_: Exception) {
+                                emptyList()
+                            }
+                            val found = AppGraph.engine.searchSales(fromDb)
+                            refresh()
+                            status = "${found.size} paid sales. Claim now ignores these."
+                            busy = false
+                        }
+                    },
+                    onClaim = {
+                        scope.launch {
+                            busy = true
+                            status = "Claiming free games"
+                            val summary = AppGraph.engine.run(context)
+                            refresh()
+                            val next = summary.firstAction
+                            status = when {
+                                next == null -> "Claimed ${summary.claimed}. Nothing else needs a tap."
+                                !AppGraph.vault.hasSession(next.store) && next.store != "steam" ->
+                                    "Sign in to ${ClaimNotifier.storeLabel(next.store)}, then open the page."
+                                else -> "Opening ${next.title}."
+                            }
+                            busy = false
+                            if (next != null) {
+                                if (!AppGraph.vault.hasSession(next.store) && next.store in setOf("gog", "epic", "prime")) {
+                                    login = STORES.find { it.id == next.store }
+                                } else {
+                                    context.startActivity(
+                                        Intent(context, EscalationActivity::class.java).apply {
+                                            putExtra(EscalationActivity.EXTRA_STORE, next.store)
+                                            putExtra(EscalationActivity.EXTRA_URL, next.url)
+                                        }
+                                    )
+                                }
+                            }
+                        }
+                    },
+                    onOpen = { action ->
+                        context.startActivity(
+                            Intent(context, EscalationActivity::class.java).apply {
+                                putExtra(EscalationActivity.EXTRA_STORE, action.store)
+                                putExtra(EscalationActivity.EXTRA_URL, action.url)
+                            }
+                        )
                     }
-                }, onClaim = {
-                    busy = true
-                    status = "Claiming in the background"
-                    WorkScheduler.runNow(context)
-                    busy = false
-                })
+                )
                 1 -> StoresTab(
                     connected = connected,
                     interval = interval,
@@ -152,7 +214,22 @@ fun MainScreen() {
                         status = "${store.name} session removed"
                     }
                 )
-                2 -> ActivityTab(logs)
+                2 -> ActivityTab(
+                    logs = logs.distinctBy { it.offerId },
+                    onOpen = { entry ->
+                        val url = entry.url
+                        if (entry.outcome == "NEEDS_LOGIN" || url.isNullOrBlank()) {
+                            login = STORES.find { it.id == entry.store }
+                        } else {
+                            context.startActivity(
+                                Intent(context, EscalationActivity::class.java).apply {
+                                    putExtra(EscalationActivity.EXTRA_STORE, entry.store)
+                                    putExtra(EscalationActivity.EXTRA_URL, url)
+                                }
+                            )
+                        }
+                    }
+                )
                 else -> KeysTab(keys, onAdd = { key ->
                     AppGraph.repo.addKey(key)
                     refresh()
@@ -179,37 +256,89 @@ fun MainScreen() {
         )
     }
 }
+}
 
 @Composable
 private fun OffersTab(
     offers: List<FreeOffer>,
+    sales: List<FreeOffer>,
+    pending: List<PendingAction>,
     busy: Boolean,
     onDiscover: () -> Unit,
-    onClaim: () -> Unit
+    onSearchSales: () -> Unit,
+    onClaim: () -> Unit,
+    onOpen: (PendingAction) -> Unit
 ) {
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Button(onClick = onDiscover, enabled = !busy) { Text("Find games") }
-        Button(onClick = onClaim, enabled = !busy) { Text("Claim now") }
-    }
-    Spacer(Modifier.height(8.dp))
-    if (offers.isEmpty()) {
-        Text("No offers cached yet. Find games pulls the current free list.")
-        return
-    }
-    LazyColumn(contentPadding = PaddingValues(bottom = 24.dp)) {
-        items(offers, key = { it.id + it.store }) { offer ->
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
+        item {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(onClick = onDiscover, enabled = !busy) { Text("Find free") }
+                Button(onClick = onClaim, enabled = !busy) { Text("Claim now") }
+            }
+            Spacer(Modifier.height(8.dp))
+            OutlinedButton(onClick = onSearchSales, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
+                Text("Search stores for sales")
+            }
+        }
+        if (pending.isNotEmpty()) {
+            item {
+                Spacer(Modifier.height(12.dp))
+                Text("Needs you", style = MaterialTheme.typography.titleMedium)
+                Text("Press Open checkout. That is the tap.", style = MaterialTheme.typography.bodySmall)
+            }
+            itemsIndexed(pending, key = { index, action -> "pending-$index-${action.url}" }) { _, action ->
+                Card(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+                    Column(Modifier.padding(12.dp)) {
+                        Text(action.title, style = MaterialTheme.typography.titleSmall)
+                        Text(ClaimNotifier.storeLabel(action.store), style = MaterialTheme.typography.bodySmall)
+                        Button(onClick = { onOpen(action) }, modifier = Modifier.fillMaxWidth()) {
+                            Text("Open checkout")
+                        }
+                    }
+                }
+            }
+        }
+        item {
+            Spacer(Modifier.height(12.dp))
+            Text("Free", style = MaterialTheme.typography.titleMedium)
+        }
+        if (offers.isEmpty()) {
+            item { Text("No free games cached. Find free only lists $0 games.") }
+        }
+        itemsIndexed(offers, key = { index, offer -> "free-$index-${offer.id}" }) { _, offer ->
             Card(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
                 Column(Modifier.padding(12.dp)) {
                     Text(offer.title, style = MaterialTheme.typography.titleMedium)
                     Text(
                         listOfNotNull(
+                            "Free",
                             ClaimNotifier.storeLabel(offer.store),
-                            offer.worthUsd?.let { "$" + "%.2f".format(it) },
-                            offer.expiresAt?.take(16),
-                            if (offer.isMobile) "Mobile" else null
+                            offer.worthUsd?.let { "was $" + "%.2f".format(it) },
+                            offer.expiresAt?.take(16)
                         ).joinToString(" · "),
                         style = MaterialTheme.typography.bodySmall
                     )
+                }
+            }
+        }
+        if (sales.isNotEmpty()) {
+            item {
+                Spacer(Modifier.height(12.dp))
+                Text("On sale (not claimed)", style = MaterialTheme.typography.titleMedium)
+            }
+            itemsIndexed(sales, key = { index, offer -> "sale-$index-${offer.id}" }) { _, offer ->
+                Card(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+                    Column(Modifier.padding(12.dp)) {
+                        Text(offer.title, style = MaterialTheme.typography.titleSmall)
+                        Text(
+                            listOfNotNull(
+                                ClaimNotifier.storeLabel(offer.store),
+                                offer.discountPercent?.let { "-$it%" },
+                                offer.priceLabel
+                            ).joinToString(" · "),
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                    }
                 }
             }
         }
@@ -236,8 +365,8 @@ private fun StoresTab(
         }
     }
     Spacer(Modifier.height(8.dp))
-    LazyColumn {
-        items(STORES) { store ->
+    LazyColumn(Modifier.fillMaxSize()) {
+        items(STORES, key = { it.id }) { store ->
             val on = connected[store.id] == true
             Card(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
                 Column(Modifier.padding(12.dp)) {
@@ -263,26 +392,43 @@ private fun StoresTab(
 }
 
 @Composable
-private fun ActivityTab(logs: List<ClaimLogEntry>) {
+private fun ActivityTab(logs: List<ClaimLogEntry>, onOpen: (ClaimLogEntry) -> Unit) {
     if (logs.isEmpty()) {
         Text("Claims, skips, and failures show up here.")
         return
     }
     val format = remember { DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT) }
-    LazyColumn {
-        items(logs, key = { it.id }) { entry ->
-            Column(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
-                Text(entry.title, style = MaterialTheme.typography.titleSmall)
-                Text(
-                    "${entry.outcome} · ${ClaimNotifier.storeLabel(entry.store)} · ${format.format(Date(entry.timestamp))}",
-                    style = MaterialTheme.typography.bodySmall
-                )
-                if (!entry.detail.isNullOrBlank()) {
-                    Text(entry.detail, style = MaterialTheme.typography.bodySmall)
+    LazyColumn(Modifier.fillMaxSize()) {
+        itemsIndexed(logs, key = { index, entry -> "log-$index-${entry.id}" }) { _, entry ->
+            Card(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+                Column(Modifier.padding(12.dp)) {
+                    Text(entry.title, style = MaterialTheme.typography.titleSmall)
+                    Text(
+                        "${outcomeLabel(entry.outcome)} · ${ClaimNotifier.storeLabel(entry.store)} · ${format.format(Date(entry.timestamp))}",
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                    if (!entry.detail.isNullOrBlank()) {
+                        Text(entry.detail, style = MaterialTheme.typography.bodySmall)
+                    }
+                    val canOpen = !entry.url.isNullOrBlank() || entry.outcome == "NEEDS_LOGIN"
+                    if (canOpen) {
+                        Button(onClick = { onOpen(entry) }, modifier = Modifier.fillMaxWidth()) {
+                            Text(if (entry.outcome == "NEEDS_LOGIN") "Sign in" else "Open page")
+                        }
+                    }
                 }
             }
         }
     }
+}
+
+private fun outcomeLabel(outcome: String): String = when (outcome) {
+    "NEEDS_BROWSER" -> "Needs a tap"
+    "NEEDS_LOGIN" -> "Needs sign-in"
+    "CLAIMED" -> "Claimed"
+    "FAILED" -> "Failed"
+    "RATE_LIMITED" -> "Paused"
+    else -> outcome
 }
 
 @Composable
@@ -294,6 +440,7 @@ private fun KeysTab(
     var title by remember { mutableStateOf("") }
     var code by remember { mutableStateOf("") }
     var url by remember { mutableStateOf("") }
+    Column(Modifier.fillMaxSize()) {
     Text("Prime codes that cannot be redeemed automatically.", style = MaterialTheme.typography.bodySmall)
     OutlinedTextField(title, { title = it }, label = { Text("Game") }, modifier = Modifier.fillMaxWidth())
     OutlinedTextField(code, { code = it }, label = { Text("Code") }, modifier = Modifier.fillMaxWidth())
@@ -317,8 +464,8 @@ private fun KeysTab(
         },
         modifier = Modifier.padding(vertical = 8.dp)
     ) { Text("Save key") }
-    LazyColumn {
-        items(keys, key = { it.id }) { key ->
+    LazyColumn(Modifier.weight(1f)) {
+        itemsIndexed(keys, key = { index, key -> "key-$index-${key.id}" }) { _, key ->
             Card(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
                 Column(Modifier.padding(12.dp)) {
                     Text(key.gameTitle, style = MaterialTheme.typography.titleSmall)
@@ -327,5 +474,6 @@ private fun KeysTab(
                 }
             }
         }
+    }
     }
 }

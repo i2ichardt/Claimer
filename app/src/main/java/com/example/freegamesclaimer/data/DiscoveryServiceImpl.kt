@@ -8,15 +8,26 @@ import java.net.HttpURLConnection
 import java.net.URL
 
 /**
- * Clean-room discovery against public feeds.
- * GamerPower attribution is required by their terms.
+ * Free offers come from giveaway feeds. Sale lists are a separate, on-demand search
+ * and are never claimed.
  */
 class DiscoveryServiceImpl : DiscoveryService {
     override suspend fun discoverOffers(): List<FreeOffer> = withContext(Dispatchers.IO) {
         val offers = mutableListOf<FreeOffer>()
         offers += fetchGamerPower()
         offers += fetchEpicPromotions()
-        offers.distinctBy { "${it.store}:${it.title.lowercase()}" }
+        offers
+            .filter { it.free }
+            .distinctBy { "${it.store}:${it.title.lowercase()}" }
+    }
+
+    suspend fun searchSales(): List<FreeOffer> = withContext(Dispatchers.IO) {
+        val sales = mutableListOf<FreeOffer>()
+        sales += fetchSteamSpecials()
+        sales += fetchGogDeals()
+        sales
+            .filter { !it.free }
+            .distinctBy { "${it.store}:${it.title.lowercase()}" }
     }
 
     private fun fetchGamerPower(): List<FreeOffer> {
@@ -34,7 +45,10 @@ class DiscoveryServiceImpl : DiscoveryService {
                     store = storeFromPlatforms(platforms),
                     url = o.optString("open_giveaway_url"),
                     worthUsd = parseWorth(o.optString("worth")),
-                    expiresAt = o.optString("end_date").ifBlank { null }
+                    expiresAt = o.optString("end_date").ifBlank { null },
+                    free = true,
+                    discountPercent = 100,
+                    priceLabel = "Free"
                 )
             }
         } catch (_: Exception) {
@@ -57,13 +71,114 @@ class DiscoveryServiceImpl : DiscoveryService {
                 if (!isFreeNow(el)) return@mapNotNull null
                 val slug = el.optString("urlSlug")
                 val categories = el.optJSONArray("categories")?.toString().orEmpty()
+                val original = el.optJSONObject("price")
+                    ?.optJSONObject("totalPrice")
+                    ?.optInt("originalPrice", 0) ?: 0
                 FreeOffer(
                     id = "epic-" + el.optString("id"),
                     title = el.optString("title").ifBlank { return@mapNotNull null },
                     store = "epic",
                     url = if (slug.isNotBlank()) "https://store.epicgames.com/p/$slug" else "https://store.epicgames.com/free-games",
-                    worthUsd = priceUsd(el),
-                    isMobile = categories.contains("EG_MOBILE")
+                    worthUsd = if (original > 0) original / 100.0 else null,
+                    isMobile = categories.contains("EG_MOBILE"),
+                    free = true,
+                    discountPercent = 100,
+                    priceLabel = "Free"
+                )
+            }
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
+
+    private fun fetchSteamSpecials(): List<FreeOffer> {
+        return try {
+            val text = httpGet(
+                "https://store.steampowered.com/search/results/?query=&start=0&count=50&specials=1&infinite=1&cc=us"
+            )
+            val html = JSONObject(text).optString("results_html")
+            parseSteamSearch(html)
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
+
+    fun parseSteamSearch(html: String): List<FreeOffer> {
+        if (!html.contains("data-ds-appid")) return emptyList()
+        return html.split("data-ds-appid=").drop(1).mapNotNull { chunk ->
+            val appId = chunk.substringAfter("\"").substringBefore("\"")
+            if (appId.toIntOrNull() == null) return@mapNotNull null
+            val title = Regex("""class="title">([^<]+)</span>""")
+                .find(chunk)?.groupValues?.getOrNull(1)
+                ?.let(::unescape)
+                ?.trim()
+                .orEmpty()
+            if (title.isBlank()) return@mapNotNull null
+            val discount = Regex("data-discount=\"(\\d+)\"").find(chunk)?.groupValues?.getOrNull(1)?.toIntOrNull()
+            val cents = Regex("data-price-final=\"(\\d+)\"").find(chunk)?.groupValues?.getOrNull(1)?.toIntOrNull()
+            val free = (discount == 100) || (cents == 0)
+            val price = when {
+                free -> "Free"
+                cents == null -> null
+                else -> "$" + "%.2f".format(cents / 100.0)
+            }
+            FreeOffer(
+                id = "steam-$appId",
+                title = title,
+                store = "steam",
+                url = "https://store.steampowered.com/app/$appId/",
+                free = free,
+                discountPercent = discount,
+                priceLabel = price,
+                worthUsd = if (free || cents == null) null else cents / 100.0
+            )
+        }
+    }
+
+    fun parseSteamDbRows(rows: List<SteamDbRow>): List<FreeOffer> {
+        return rows.mapNotNull { row ->
+            val appId = Regex("""/app/(\d+)""").find(row.href)?.groupValues?.getOrNull(1) ?: return@mapNotNull null
+            val title = row.title.trim()
+            if (title.isBlank()) return@mapNotNull null
+            val discount = Regex("""(\d+)\s*%""").find(row.discount)?.groupValues?.getOrNull(1)?.toIntOrNull()
+            val free = discount == 100 || row.price.contains("0.00") || row.price.equals("free", true)
+            FreeOffer(
+                id = "steamdb-$appId",
+                title = title,
+                store = "steam",
+                url = if (row.href.startsWith("http")) row.href else "https://store.steampowered.com/app/$appId/",
+                free = free,
+                discountPercent = discount,
+                priceLabel = if (free) "Free" else row.price.ifBlank { discount?.let { "-$it%" } }
+            )
+        }
+    }
+
+    private fun fetchGogDeals(): List<FreeOffer> {
+        return try {
+            val text = httpGet(
+                "https://catalog.gog.com/v1/catalog?countryCode=US&currencyCode=USD&limit=40&locale=en-US&order=desc:trending&productType=in:game&discounted=eq:true"
+            )
+            val products = JSONObject(text).optJSONArray("products") ?: return emptyList()
+            (0 until products.length()).mapNotNull { i ->
+                val p = products.optJSONObject(i) ?: return@mapNotNull null
+                val title = p.optString("title").ifBlank { return@mapNotNull null }
+                val slug = p.optString("slug")
+                val price = p.optJSONObject("price")
+                val finalMoney = price?.optString("finalMoney")
+                    ?: price?.optJSONObject("final")?.optString("amount")
+                val discount = price?.optString("discount")?.toIntOrNull()
+                    ?: price?.optInt("discountPercentage", -1)?.takeIf { it >= 0 }
+                val free = finalMoney == "0" || finalMoney == "0.00" || discount == 100
+                if (free) return@mapNotNull null
+                FreeOffer(
+                    id = "gog-sale-" + p.optString("id", slug),
+                    title = title,
+                    store = "gog",
+                    url = if (slug.isBlank()) "https://www.gog.com/games" else "https://www.gog.com/game/$slug",
+                    free = false,
+                    discountPercent = discount,
+                    priceLabel = finalMoney?.let { if (it.startsWith("$")) it else "$$it" }
                 )
             }
         } catch (_: Exception) {
@@ -72,29 +187,12 @@ class DiscoveryServiceImpl : DiscoveryService {
     }
 
     private fun isFreeNow(element: JSONObject): Boolean {
-        val promotions = element.optJSONObject("promotions") ?: return false
-        val groups = promotions.optJSONArray("promotionalOffers") ?: return false
-        for (i in 0 until groups.length()) {
-            val inner = groups.optJSONObject(i)?.optJSONArray("promotionalOffers") ?: continue
-            for (j in 0 until inner.length()) {
-                val discount = inner.optJSONObject(j)
-                    ?.optJSONObject("discountSetting")
-                    ?.optInt("discountPercentage", -1) ?: -1
-                if (discount == 0 || discount == 100) return true
-            }
-        }
-        return false
-    }
-
-    private fun priceUsd(element: JSONObject): Double? {
-        val total = element.optJSONObject("price")?.optJSONObject("totalPrice") ?: return null
-        val original = total.optInt("originalPrice", 0)
-        return if (original > 0) original / 100.0 else null
-    }
-
-    private fun parseWorth(raw: String): Double? {
-        val digits = raw.filter { it.isDigit() || it == '.' }
-        return digits.toDoubleOrNull()
+        val discountPrice = element.optJSONObject("price")
+            ?.optJSONObject("totalPrice")
+            ?.optInt("discountPrice", -1) ?: -1
+        if (discountPrice != 0) return false
+        val current = element.optJSONObject("promotions")?.optJSONArray("promotionalOffers") ?: return false
+        return current.length() > 0
     }
 
     private fun storeFromPlatforms(platforms: String): String {
@@ -108,13 +206,28 @@ class DiscoveryServiceImpl : DiscoveryService {
         }
     }
 
+    private fun parseWorth(raw: String): Double? {
+        val digits = raw.filter { it.isDigit() || it == '.' }
+        return digits.toDoubleOrNull()
+    }
+
+    private fun unescape(value: String): String {
+        val amp = "&" + "amp;"
+        val apos = "&" + "#39;"
+        val quot = "&" + "quot;"
+        return value.replace(amp, "&").replace(apos, "'").replace(quot, "\"").replace("\\/", "/")
+    }
+
     private fun httpGet(url: String): String {
         val conn = URL(url).openConnection() as HttpURLConnection
         conn.requestMethod = "GET"
-        conn.setRequestProperty("User-Agent", "FreeGamesClaimer/0.1 (Android)")
-        conn.setRequestProperty("Accept", "application/json")
+        conn.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 14) FreeGamesClaimer/0.1.1")
+        conn.setRequestProperty("Accept", "application/json,text/html")
         conn.connectTimeout = 15000
-        conn.readTimeout = 15000
-        conn.inputStream.bufferedReader().use { return it.readText() }
+        conn.readTimeout = 20000
+        val stream = if (conn.responseCode >= 400) conn.errorStream else conn.inputStream
+        return stream.bufferedReader().use { it.readText() }
     }
 }
+
+data class SteamDbRow(val title: String, val href: String, val discount: String, val price: String)
