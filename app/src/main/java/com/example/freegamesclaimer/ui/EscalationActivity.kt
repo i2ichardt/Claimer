@@ -148,7 +148,13 @@ class EscalationActivity : ComponentActivity() {
     }
 
     private fun handle(view: WebView, gen: Int, statusLine: String) {
-        val title = titles.getOrElse(queueIndex) { "Free game" }
+        val pageTitle = view.title?.substringBefore("|")?.substringBefore("-")?.trim().orEmpty()
+        val given = titles.getOrElse(queueIndex) { "" }
+        val title = when {
+            given.isNotBlank() && !given.equals("Free game", true) -> given
+            pageTitle.length > 2 && !pageTitle.contains("Epic Games", true) -> pageTitle
+            else -> "Free game"
+        }
         val url = urls.getOrElse(queueIndex) { "" }
         val store = stores.getOrElse(queueIndex) { "epic" }
         when {

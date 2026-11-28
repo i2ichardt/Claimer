@@ -28,7 +28,9 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.platform.LocalContext
 import coil.compose.AsyncImage
+import coil.request.ImageRequest
 import com.example.freegamesclaimer.data.FreeOffer
 import com.example.freegamesclaimer.notification.ClaimNotifier
 
@@ -38,6 +40,11 @@ internal val Muted = Color(0xFF94A3B8)
 private val Violet = Color(0xFF7C3AED)
 private val Fuchsia = Color(0xFFD946EF)
 internal val Mint = Color(0xFF34D399)
+
+internal fun dollars(raw: String?): Double? {
+    val text = moneyText(raw).removePrefix("$").replace(",", "")
+    return text.toDoubleOrNull()
+}
 
 internal fun moneyText(raw: String?): String {
     val text = raw?.trim().orEmpty()
@@ -174,8 +181,14 @@ internal fun StoreChip(store: String) {
 
 @Composable
 internal fun GameArt(url: String?, title: String, modifier: Modifier = Modifier) {
+    val context = LocalContext.current
     AsyncImage(
-        model = url,
+        model = ImageRequest.Builder(context)
+            .data(url)
+            .addHeader("Referer", "https://store.steampowered.com/")
+            .addHeader("User-Agent", "Mozilla/5.0 (Linux; Android 14; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36")
+            .crossfade(true)
+            .build(),
         contentDescription = title,
         contentScale = ContentScale.Crop,
         modifier = modifier
@@ -185,7 +198,10 @@ internal fun GameArt(url: String?, title: String, modifier: Modifier = Modifier)
 }
 
 @Composable
-internal fun SaleRow(offer: FreeOffer, onClick: () -> Unit) {
+internal fun SaleRow(offer: FreeOffer, owned: Boolean, onClick: () -> Unit) {
+    val sale = dollars(if (offer.free) "0" else offer.priceLabel)
+    val normal = offer.worthUsd
+    val showNormal = normal != null && (sale == null || normal > sale + 0.05)
     Row(
         Modifier
             .fillMaxWidth()
@@ -202,9 +218,9 @@ internal fun SaleRow(offer: FreeOffer, onClick: () -> Unit) {
             Text(offer.title, color = Color.White, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Row(verticalAlignment = Alignment.CenterVertically) {
                 StoreChip(offer.store)
-                offer.worthUsd?.let {
+                if (showNormal) {
                     Text(
-                        "  normally $" + "%.2f".format(it),
+                        "  normally $" + "%.2f".format(normal),
                         color = Muted,
                         fontSize = 11.sp,
                         textDecoration = TextDecoration.LineThrough
@@ -212,16 +228,30 @@ internal fun SaleRow(offer: FreeOffer, onClick: () -> Unit) {
                 }
             }
         }
-        val price = if (offer.free) "Free" else moneyText(offer.priceLabel)
-        val free = offer.free || price.equals("Free", true)
+        val price = when {
+            owned -> "Owned"
+            offer.free -> "Free"
+            else -> moneyText(offer.priceLabel)
+        }
+        val free = !owned && (offer.free || price.equals("Free", true))
         Text(
             price,
-            color = if (free) Color(0xFF042F2E) else Color(0xFFFCD34D),
+            color = when {
+                owned -> Color(0xFFCBD5E1)
+                free -> Color(0xFF042F2E)
+                else -> Color(0xFFFCD34D)
+            },
             fontWeight = FontWeight.Black,
             fontSize = 12.sp,
             modifier = Modifier
                 .clip(RoundedCornerShape(12.dp))
-                .background(if (free) Mint else Color(0x33F59E0B))
+                .background(
+                    when {
+                        owned -> Color(0x22FFFFFF)
+                        free -> Mint
+                        else -> Color(0x33F59E0B)
+                    }
+                )
                 .padding(horizontal = 10.dp, vertical = 6.dp)
         )
     }

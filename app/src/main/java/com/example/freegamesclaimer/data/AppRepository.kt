@@ -95,13 +95,58 @@ class AppRepository(context: Context) {
         }
     }
 
-    fun alreadyClaimed(offerId: String, title: String = "", store: String = ""): Boolean =
-        logs().any {
-            it.outcome == "CLAIMED" && (
-                it.offerId == offerId ||
-                    (title.isNotBlank() && it.store == store && it.title.equals(title, ignoreCase = true))
-                )
+    fun alreadyClaimed(offerId: String, title: String = "", store: String = "", url: String = ""): Boolean =
+        logs().any { it.outcome == "CLAIMED" && sameGame(it, offerId, title, url) }
+
+    fun reconcileClaims(offers: List<FreeOffer>) = synchronized(lock) {
+        val named = logs().map { entry ->
+            val known = offers.firstOrNull { sameGame(entry, it.id, it.title, it.url) }
+                ?: offers.filter { it.store == "epic" && it.free }.singleOrNull()
+                ?.takeIf { entry.title.equals("Free game", true) }
+            if (known != null && (entry.title.equals("Free game", true) || entry.title.isBlank())) {
+                entry.copy(title = known.title, store = known.store)
+            } else entry
         }
+        val owned = named.filter { it.outcome == "CLAIMED" }
+        val kept = named.filter { entry ->
+            entry.outcome == "CLAIMED" || owned.none { sameGame(it, entry.offerId, entry.title, entry.url.orEmpty()) }
+        }.distinctBy { "${it.outcome}:${gameKey(it.url) ?: it.title.lowercase()}" }
+        write("logs.json", JSONArray().apply {
+            kept.forEach { e ->
+                put(JSONObject().apply {
+                    put("id", e.id)
+                    put("offerId", e.offerId)
+                    put("title", e.title)
+                    put("store", e.store)
+                    put("timestamp", e.timestamp)
+                    put("outcome", e.outcome)
+                    put("detail", e.detail ?: JSONObject.NULL)
+                    put("url", e.url ?: JSONObject.NULL)
+                })
+            }
+        }.toString())
+    }
+
+    private fun sameGame(entry: ClaimLogEntry, offerId: String, title: String, url: String): Boolean {
+        if (entry.offerId.isNotBlank() && entry.offerId == offerId) return true
+        val left = gameKey(entry.url) ?: gameKey(entry.offerId)
+        val right = gameKey(url) ?: gameKey(offerId)
+        if (left != null && left == right) return true
+        val entryTitle = entry.title.trim()
+        return title.isNotBlank() &&
+            !entryTitle.equals("Free game", true) &&
+            entryTitle.equals(title, ignoreCase = true)
+    }
+
+    private fun gameKey(url: String?): String? {
+        if (url.isNullOrBlank()) return null
+        Regex("""/app/(\d+)""").find(url)?.groupValues?.getOrNull(1)?.let { return "app:$it" }
+        val epic = url.substringAfter("/p/", "").substringBefore("/").substringBefore("?").lowercase()
+        if (epic.isNotBlank() && url.contains("epicgames.com")) return "epic:$epic"
+        val gog = url.substringAfter("/game/", "").substringBefore("/").substringBefore("?").lowercase()
+        if (gog.isNotBlank() && url.contains("gog.com")) return "gog:$gog"
+        return null
+    }
 
     fun addKey(key: ExternalKey) = synchronized(lock) {
         val current = keys().toMutableList()

@@ -191,6 +191,9 @@ class DiscoveryServiceImpl : DiscoveryService {
             if (title.isBlank()) return@mapNotNull null
             val discount = Regex("data-discount=\"(\\d+)\"").find(chunk)?.groupValues?.getOrNull(1)?.toIntOrNull()
             val cents = Regex("data-price-final=\"(\\d+)\"").find(chunk)?.groupValues?.getOrNull(1)?.toIntOrNull()
+            val original = Regex("""discount_original_price">\$([0-9,.]+)""")
+                .find(chunk)?.groupValues?.getOrNull(1)?.replace(",", "")?.toDoubleOrNull()
+            val image = Regex("""<img src="(https:[^"]+)"""").find(chunk)?.groupValues?.getOrNull(1)
             val free = (discount == 100) || (cents == 0)
             val price = when {
                 free -> "Free"
@@ -205,8 +208,8 @@ class DiscoveryServiceImpl : DiscoveryService {
                 free = free,
                 discountPercent = discount,
                 priceLabel = price,
-                worthUsd = if (free || cents == null) null else cents / 100.0,
-                imageUrl = "https://cdn.akamai.steamstatic.com/steam/apps/$appId/header.jpg"
+                worthUsd = if (original != null && (cents == null || original > cents / 100.0 + 0.05)) original else null,
+                imageUrl = image ?: "https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/$appId/capsule_231x87.jpg"
             )
         }
     }
@@ -226,7 +229,7 @@ class DiscoveryServiceImpl : DiscoveryService {
                 free = free,
                 discountPercent = discount,
                 priceLabel = if (free) "Free" else row.price.ifBlank { discount?.let { "-$it%" } },
-                imageUrl = "https://cdn.akamai.steamstatic.com/steam/apps/$appId/header.jpg"
+                imageUrl = "https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/$appId/capsule_231x87.jpg"
             )
         }
     }

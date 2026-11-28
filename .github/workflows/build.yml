@@ -16,12 +16,12 @@ jobs:
       - name: Publish GitHub release
         uses: softprops/action-gh-release@v2
         with:
-          files: dist/claimer-0.1.6-release.apk
-          tag_name: v0.1.6
-          name: Claimer 0.1.6
+          files: dist/claimer-0.1.7-release.apk
+          tag_name: v0.1.7
+          name: Claimer 0.1.7
           body: |
-            Sideload build of Free Games Claimer 0.1.6.
-            Storefront layout matches the mock. The Logins tab is store sign-in. Keys stays Keys. Sale prices no longer print raw JSON.
+            Sideload build of Free Games Claimer 0.1.7.
+            Sale rows show the real original price. Owned games are marked In library instead of Claim. Activity no longer lists the same game twice.
           draft: false
           prerelease: true
           fail_on_unmatched_files: true

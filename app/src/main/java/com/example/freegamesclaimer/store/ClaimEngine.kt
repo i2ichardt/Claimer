@@ -66,7 +66,7 @@ class ClaimEngine(
                 continue
             }
             val offer = raw
-            if (repo.alreadyClaimed(offer.id, offer.title, offer.store)) {
+            if (repo.alreadyClaimed(offer.id, offer.title, offer.store, offer.url)) {
                 skipped++
                 continue
             }

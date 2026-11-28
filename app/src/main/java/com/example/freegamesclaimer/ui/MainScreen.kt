@@ -115,6 +115,7 @@ fun MainScreen() {
     fun refresh() {
         offers = AppGraph.repo.offers().filter { it.free }
         sales = AppGraph.repo.sales()
+        AppGraph.repo.reconcileClaims(offers + sales)
         pending = AppGraph.repo.pending()
         logs = AppGraph.repo.logs()
         keys = AppGraph.repo.keys()
@@ -123,6 +124,7 @@ fun MainScreen() {
 
     LaunchedEffect(Unit) {
         AppGraph.repo.keepOfficialOnly()
+        AppGraph.repo.reconcileClaims(AppGraph.repo.offers() + AppGraph.repo.sales())
         refresh()
         if (Build.VERSION.SDK_INT >= 33 &&
             ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS)
@@ -319,6 +321,7 @@ private fun OffersTab(
     val free = offers.filter(::matches)
     val deals = sales.filter(::matches)
     val featured = free.firstOrNull()
+    fun isOwned(offer: FreeOffer) = AppGraph.repo.alreadyClaimed(offer.id, offer.title, offer.store, offer.url)
     LazyColumn(Modifier.fillMaxSize().padding(horizontal = 16.dp), contentPadding = PaddingValues(bottom = 24.dp)) {
         item {
             Spacer(Modifier.height(8.dp))
@@ -389,14 +392,15 @@ private fun OffersTab(
                         Spacer(Modifier.height(10.dp))
                         Row(horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                             Text("FREE", color = Color(0xFF042F2E), fontWeight = FontWeight.Black, modifier = Modifier.clip(RoundedCornerShape(50)).background(Color(0xFF34D399)).padding(horizontal = 12.dp, vertical = 6.dp))
+                            val owned = isOwned(featured)
                             Text(
-                                "Claim",
+                                if (owned) "In library" else "Claim",
                                 color = Color(0xFF042F2E),
                                 fontWeight = FontWeight.Bold,
                                 modifier = Modifier
                                     .clip(RoundedCornerShape(14.dp))
                                     .background(Brush.horizontalGradient(listOf(Color(0xFF34D399), Color(0xFF22D3EE))))
-                                    .clickable { onOpen(PendingAction(featured.store, featured.title, featured.url)) }
+                                    .clickable(enabled = !owned) { onOpen(PendingAction(featured.store, featured.title, featured.url)) }
                                     .padding(horizontal = 16.dp, vertical = 8.dp)
                             )
                         }
@@ -412,7 +416,9 @@ private fun OffersTab(
         if (deals.isNotEmpty()) {
             item { SectionTitle("Sales and Epic giveaways", badge = deals.size.toString(), trailing = "Live Deals") }
             itemsIndexed(deals, key = { index, offer -> "sale-$index-${offer.id}" }) { _, offer ->
-                SaleRow(offer) { onOpen(PendingAction(offer.store, offer.title, offer.url)) }
+                SaleRow(offer, isOwned(offer)) {
+                    if (!isOwned(offer)) onOpen(PendingAction(offer.store, offer.title, offer.url))
+                }
             }
         }
         item {
