@@ -1,3 +1,5 @@
+@file:Suppress("ComposableCallWithoutComposePlugin")
+
 package com.example.freegamesclaimer.ui
 
 import androidx.compose.foundation.background
@@ -218,6 +220,11 @@ internal fun SaleRow(offer: FreeOffer, owned: Boolean, onClick: () -> Unit) {
     val sale = dollars(if (offer.free) "0" else offer.priceLabel)
     val normal = offer.worthUsd
     val showNormal = normal != null && (sale == null || normal > sale + 0.05)
+    val discountPct: Int? = offer.discountPercent?.takeIf { it > 0 }
+        ?: if (offer.free) 100
+        else if (normal != null && sale != null && normal > sale && normal > 0.0) {
+            (((normal - sale) / normal) * 100).toInt().coerceIn(1, 99)
+        } else null
     Row(
         Modifier
             .fillMaxWidth()
@@ -234,42 +241,61 @@ internal fun SaleRow(offer: FreeOffer, owned: Boolean, onClick: () -> Unit) {
             Text(offer.title, color = Color.White, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Row(verticalAlignment = Alignment.CenterVertically) {
                 StoreChip(offer.store)
-                if (showNormal) {
+            }
+        }
+        if (owned) {
+            Text(
+                "Owned",
+                color = Color(0xFFCBD5E1),
+                fontWeight = FontWeight.Bold,
+                fontSize = 12.sp,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(Color(0x22FFFFFF))
+                    .padding(horizontal = 10.dp, vertical = 6.dp)
+            )
+        } else {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                modifier = Modifier
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(
+                        if (offer.free) Color(0x2234D399) else Color(0x22F59E0B)
+                    )
+                    .padding(horizontal = 8.dp, vertical = 5.dp)
+            ) {
+                if (discountPct != null && discountPct > 0) {
                     Text(
-                        "  normally $" + "%.2f".format(normal),
-                        color = Muted,
-                        fontSize = 11.sp,
-                        textDecoration = TextDecoration.LineThrough
+                        "-$discountPct%",
+                        color = if (offer.free || discountPct == 100) Color(0xFF042F2E) else Color.White,
+                        fontWeight = FontWeight.Black,
+                        fontSize = 10.sp,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(if (offer.free || discountPct == 100) Mint else Color(0xFFE11D48))
+                            .padding(horizontal = 5.dp, vertical = 2.dp)
+                    )
+                }
+                Column(horizontalAlignment = Alignment.End) {
+                    if (showNormal) {
+                        Text(
+                            "$" + "%.2f".format(normal),
+                            color = Color(0xFF94A3B8),
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Normal,
+                            textDecoration = TextDecoration.LineThrough
+                        )
+                    }
+                    Text(
+                        if (offer.free) "Free" else moneyText(offer.priceLabel),
+                        color = if (offer.free) Mint else Color(0xFFFCD34D),
+                        fontWeight = FontWeight.Black,
+                        fontSize = 12.sp
                     )
                 }
             }
         }
-        val price = when {
-            owned -> "Owned"
-            offer.free -> "Free"
-            else -> moneyText(offer.priceLabel)
-        }
-        val free = !owned && (offer.free || price.equals("Free", true))
-        Text(
-            price,
-            color = when {
-                owned -> Color(0xFFCBD5E1)
-                free -> Color(0xFF042F2E)
-                else -> Color(0xFFFCD34D)
-            },
-            fontWeight = FontWeight.Black,
-            fontSize = 12.sp,
-            modifier = Modifier
-                .clip(RoundedCornerShape(12.dp))
-                .background(
-                    when {
-                        owned -> Color(0x22FFFFFF)
-                        free -> Mint
-                        else -> Color(0x33F59E0B)
-                    }
-                )
-                .padding(horizontal = 10.dp, vertical = 6.dp)
-        )
     }
 }
 

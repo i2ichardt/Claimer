@@ -13,6 +13,7 @@ import com.example.freegamesclaimer.MainActivity
 
 object ClaimNotifier {
     const val CHANNEL_ID = "claim_escalation"
+    const val PRICE_ALERT_CHANNEL_ID = "price_alerts"
 
     fun ensureChannel(context: Context) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
@@ -23,7 +24,44 @@ object ClaimNotifier {
         ).apply {
             description = "Opens the official store page when a claim needs your confirmation"
         }
-        context.getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
+        val priceChannel = NotificationChannel(
+            PRICE_ALERT_CHANNEL_ID,
+            "Price drop alerts",
+            NotificationManager.IMPORTANCE_DEFAULT
+        ).apply {
+            description = "Notifies when game giveaways or major discounts are found"
+        }
+        val manager = context.getSystemService(NotificationManager::class.java)
+        manager.createNotificationChannel(channel)
+        manager.createNotificationChannel(priceChannel)
+    }
+
+    fun postPriceAlert(context: Context, count: Int, sampleTitle: String = "") {
+        ensureChannel(context)
+        val open = Intent(context, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+        }
+        val pending = PendingIntent.getActivity(
+            context,
+            43,
+            open,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        val titleText = if (count == 1) "Price drop alert!" else "$count game deals found!"
+        val bodyText = if (sampleTitle.isNotBlank()) "$sampleTitle and more are heavily discounted" else "Major game sales and giveaways are live"
+        val notification = NotificationCompat.Builder(context, PRICE_ALERT_CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_stat_claim)
+            .setContentTitle(titleText)
+            .setContentText(bodyText)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(bodyText))
+            .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+            .setAutoCancel(true)
+            .setContentIntent(pending)
+            .build()
+        try {
+            NotificationManagerCompat.from(context).notify(43, notification)
+        } catch (_: SecurityException) {
+        }
     }
 
     fun postNeedsYou(context: Context, count: Int) {

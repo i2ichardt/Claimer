@@ -16,14 +16,18 @@ jobs:
       - name: Publish GitHub release
         uses: softprops/action-gh-release@v2
         with:
-          files: dist/claimer-0.1.8-release.apk
-          tag_name: v0.1.8
-          name: Claimer 0.1.8
+          files: dist/claimer-0.1.9-release.apk
+          tag_name: v0.1.9
+          name: Claimer 0.1.9
           body: |
-            Sideload build of Free Games Claimer 0.1.8.
-            Store claim flow from fix/store-claim-flow: Prime discovery, scoped sessions, and manual confirmation instead of a silent checkout.
+            Sideload build of Free Games Claimer 0.1.9.
+            - **Pricing & Discounts**: Strikethrough normal price, percentage discounts (-100% / % off) shown on all game bubbles and featured card.
+            - **Store Navigation**: Tap any game image or card bubble to navigate directly to its official store page.
+            - **Cleaner Store Viewer**: Full-screen WebView with a circular back button overlay (`←`) to return to the app, plus compact, unobtrusive action pills.
+            - **Game Keys Vault**: Beginner-friendly explainer, 1-tap store presets (GOG, Steam, Epic, Prime), quick code copy, and direct store redemption links.
+            - **Price Drop Alerts**: Fully functional, persistent toggle with background notifications for high-discount deals (≥70% off) and giveaways.
           draft: false
-          prerelease: true
+          prerelease: false
           fail_on_unmatched_files: true
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

@@ -1,35 +1,94 @@
-# Free Games Claimer
+# Free Games Claimer 🎮
 
-Android app that finds temporarily free games and claims the ones it can without leaving your phone.
+An open-source Android application that automatically discovers 100% free PC games and giveaways across major stores, helping you claim them or redeem activation keys directly on your phone.
 
-Stores: Epic Games Store, Steam, GOG, and Amazon Prime Gaming (Luna).
+**Supported Stores**:
+- 🎁 **Epic Games Store** (Weekly giveaways)
+- 💨 **Steam** (Free-to-keep promotions & SteamDB sales)
+- 👾 **GOG.com** (Free giveaways & DRM-free sales)
+- 👑 **Amazon Prime Gaming** (Included with Prime promotions & activation codes)
 
-## What it does
+---
 
-- Pulls current giveaways from the GamerPower filter API and Epic's public promotions feed.
-- Signs you in once inside the app and keeps only the session cookies, encrypted on device. Passwords are not saved.
-- GOG giveaways are claimed with a signed-in HTTP request.
-- Steam package giveaways (`subid` in the URL) are claimed through the store free-license endpoint, capped at 25 activations per 90 minutes.
-- Epic and Prime open a notification that loads the checkout page, because those stores usually show a captcha.
-- A key list holds Prime codes you have to redeem by hand.
-- A background check runs every 1, 6, 12, or 24 hours and again after reboot.
+## ✨ Features
 
-## Risk
+- **Automated Free Game Discovery**: Continuously pulls 100% free promotions and deals from official feeds and APIs without tracking or telemetry.
+- **Visual Pricing & Deal Badges**: All game bubbles and cards feature crossed-out normal retail prices (`$19.99`), discount percentage badges (`-100%`, `-75%`), and active sale prices.
+- **In-App Store Web Viewer**: Tap any game image or card bubble to navigate directly to its official store page in a clean, full-screen browser with a circle-themed floating back button (`←`) to instantly return to the app.
+- **Game Keys Vault**: A beginner-friendly manager to store, copy, and activate 16-25 character activation codes (from Prime Gaming, Humble Bundle, Fanatical) with 1-tap store redemption presets.
+- **Smart Background Worker**: Configurable periodic checks (every 6h, 12h, or 24h) via Android WorkManager to auto-claim GOG and Steam giveaways.
+- **Price Drop Alerts**: Configurable alerts for wishlist-level discounts ($\ge 70\%$ off) and limited-time sales.
+- **Privacy & Security First**: Cookies and sessions are stored in hardware-backed encrypted storage on your device (`EncryptedSharedPreferences` / Android Keystore). Passwords are never stored, and credentials never leave your phone.
 
-Store automation can violate terms of service and can lock an account. Prefer a secondary account. This project does not bypass captchas.
+---
 
-GamerPower data is shown with attribution. The app does not resell that feed.
+## 📖 How-To Guide
 
-## Build
+### 1. Installation
+1. Go to the [Releases](https://github.com/i2ichardt/Claimer/releases) page.
+2. Download the latest `claimer-x.x.x-release.apk`.
+3. Open the downloaded file on your Android device and confirm installation (allow "Install from Unknown Sources" if prompted).
+4. The app includes an in-app updater under **Settings** that notifies and downloads new releases automatically.
 
-Open the project in Android Studio (AGP 8.2, JDK 17) and run it, or:
+### 2. Linking Accounts (Logins Tab)
+To auto-claim games or preserve checkout sessions:
+1. Tap the **Logins** tab in the bottom navigation bar.
+2. Select **Connect** next to any store (**Epic Games**, **Steam**, **GOG**, or **Prime**).
+3. Complete the standard login in the in-app secure web dialog.
+4. Your session cookies will be captured and encrypted locally on your device.
+
+### 3. Claiming Free Games
+- **One-Tap Discovery**: On the **Offers** tab, tap **Claim now** to check for current free games and automatically process eligible offers.
+- **Browser Escalation**: If an offer requires verification or captcha (such as Epic Games checkout or Prime Gaming claims), the app opens the official store page in the full-screen viewer. Once confirmed on the store page, tap the compact **✓ Claimed** pill at the top, or tap the circle back button (`←`) to return.
+- **Filter by Store**: Use the top filter chips (`All Stores`, `Epic Games`, `Steam`, `GOG`, `Prime`) to filter the catalog.
+
+### 4. Using the Game Keys Vault
+Amazon Prime Gaming and bundles often distribute standalone activation keys rather than directly binding games to your account:
+1. Tap the **Keys** tab.
+2. Tap **＋ Add New Game Key**.
+3. Choose your platform (**GOG**, **Steam**, **Epic**, or **Prime**) — the official store redemption URL is auto-filled for you!
+4. Enter the Game Title and paste your code, then tap **Save Key to Vault**.
+5. When ready to redeem:
+   - Tap **Copy** to copy the code to your clipboard.
+   - Tap **Redeem in Store →** to launch the store's activation page in the app and paste your code.
+   - Tap **✕** to remove the key after activation.
+
+### 5. Notifications & Price Alerts
+- Under the **Settings** tab, toggle **Price Drop Alerts** to receive notifications when massive deals ($\ge 70\%$ off) or surprise freebies go live.
+- Adjust check frequency on the **Logins** tab (`6h`, `12h`, `24h`).
+
+---
+
+## 🛠️ Building from Source
+
+### Prerequisites
+- Android Studio Ladybug / Meerkat / Hedgehog or newer
+- JDK 17 or JDK 21
+- Android SDK 34 (Android 14)
+
+### Command Line Build
+Clone the repository and build the release APK:
 
 ```bash
+git clone https://github.com/i2ichardt/Claimer.git
+cd Claimer
 ./gradlew assembleRelease
 ```
 
-The release APK is signed with the debug key so it can be sideloaded. Pushing `main` runs GitHub Actions and attaches that APK to a prerelease.
+The output APK will be generated at:
+```
+app/build/outputs/apk/release/app-release.apk
+```
 
-## Layout
+---
 
-Claim discovery and store calls live under `app/src/main/java/com/example/freegamesclaimer/`. `ClaimEngine` is the silent pass. `EscalationActivity` is the in-app browser used when a claim needs you.
+## 🔒 Security & Safety Note
+
+- This application performs requests directly from your device to the official store endpoints.
+- Sessions and cookies are encrypted using Jetpack Security (`androidx.security.crypto`).
+- This app does not bypass CAPTCHAs or automate monetary checkouts. Free checkout and verification steps are handed off safely to the user.
+
+---
+
+## 📄 License
+This project is licensed under the open-source MIT License.

@@ -1,3 +1,5 @@
+@file:Suppress("ComposableCallWithoutComposePlugin")
+
 package com.example.freegamesclaimer.ui
 
 import android.annotation.SuppressLint
@@ -13,17 +15,33 @@ import android.webkit.WebViewClient
 import android.widget.FrameLayout
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
-import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.Button
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.example.freegamesclaimer.AppGraph
 import com.example.freegamesclaimer.data.ClaimLogEntry
@@ -55,19 +73,7 @@ class EscalationActivity : ComponentActivity() {
         stores = intent.getStringArrayListExtra(EXTRA_STORES) ?: List(urls.size) { storeId }
         offerIds = intent.getStringArrayListExtra(EXTRA_IDS) ?: List(urls.size) { "" }
         setContent {
-            Column(Modifier.fillMaxSize()) {
-                Text(status, modifier = Modifier.padding(16.dp))
-                Button(
-                    onClick = {
-                        saveCookies(stores.getOrElse(queueIndex) { storeId }, urls.getOrElse(queueIndex) { "" })
-                        finish()
-                    },
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp)
-                ) { Text("Save session and close") }
-                Button(
-                    onClick = { confirmCurrentClaim() },
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp)
-                ) { Text("I claimed this game") }
+            Box(Modifier.fillMaxSize()) {
                 AndroidView(
                     modifier = Modifier.fillMaxSize(),
                     factory = { context ->
@@ -108,6 +114,92 @@ class EscalationActivity : ComponentActivity() {
                         root
                     }
                 )
+
+                // Circle themed back button overlay and sleek action pills at the top
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .statusBarsPadding()
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    // Circle-themed back button overlay to return to app interface
+                    Box(
+                        modifier = Modifier
+                            .size(44.dp)
+                            .clip(CircleShape)
+                            .background(Color(0xDD0F172A))
+                            .border(1.dp, Color(0x4464748B), CircleShape)
+                            .clickable { finish() },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            "←",
+                            color = Color.White,
+                            fontSize = 22.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+
+                    // Compact, non-obnoxious action pills
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(20.dp))
+                                .background(Color(0xDD0F172A))
+                                .border(1.dp, Color(0x5534D399), RoundedCornerShape(20.dp))
+                                .clickable { confirmCurrentClaim() }
+                                .padding(horizontal = 12.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Text("✓", color = Color(0xFF34D399), fontWeight = FontWeight.Black, fontSize = 13.sp)
+                            Text("Claimed", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                        }
+
+                        Row(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(20.dp))
+                                .background(Color(0xDD0F172A))
+                                .border(1.dp, Color(0x4464748B), RoundedCornerShape(20.dp))
+                            .clickable {
+                                saveCookies(stores.getOrElse(queueIndex) { storeId }, urls.getOrElse(queueIndex) { "" })
+                                finish()
+                            }
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text("Save & Exit", color = Color(0xFFCBD5E1), fontWeight = FontWeight.Medium, fontSize = 12.sp)
+                        }
+                    }
+                }
+
+                // Non-intrusive floating status banner at bottom
+                if (status.isNotBlank()) {
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .navigationBarsPadding()
+                            .padding(bottom = 14.dp, start = 16.dp, end = 16.dp)
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(Color(0xEE0F172A))
+                            .border(1.dp, Color(0x336366F1), RoundedCornerShape(14.dp))
+                            .padding(horizontal = 14.dp, vertical = 8.dp)
+                    ) {
+                        Text(
+                            status,
+                            color = Color(0xFFCBD5E1),
+                            fontSize = 12.sp,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                            textAlign = TextAlign.Center
+                        )
+                    }
+                }
             }
         }
     }

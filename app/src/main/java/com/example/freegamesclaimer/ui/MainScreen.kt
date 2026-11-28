@@ -1,3 +1,5 @@
+@file:Suppress("ComposableCallWithoutComposePlugin", "UsePropertyAccessSyntax")
+
 package com.example.freegamesclaimer.ui
 
 import android.Manifest
@@ -10,6 +12,7 @@ import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.rememberScrollState
@@ -28,27 +31,19 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -58,12 +53,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import coil.compose.AsyncImage
 import androidx.core.content.ContextCompat
 import com.example.freegamesclaimer.AppGraph
 import com.example.freegamesclaimer.data.ClaimLogEntry
@@ -88,10 +83,9 @@ private val STORES = listOf(
     StoreDef("epic", "Epic Games Store", "https://www.epicgames.com/id/login"),
     StoreDef("steam", "Steam", "https://store.steampowered.com/login/"),
     StoreDef("gog", "GOG", "https://www.gog.com/en"),
-    StoreDef("prime", "Prime Gaming", "https://gaming.amazon.com/")
+    StoreDef("prime", "Prime Gaming", "https://gaming.amazon.com/"),
 )
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun MainScreen() {
     val context = LocalContext.current
@@ -106,7 +100,7 @@ fun MainScreen() {
     var keys by remember { mutableStateOf(AppGraph.repo.keys()) }
     var connected by remember { mutableStateOf(STORES.associate { it.id to AppGraph.vault.hasSession(it.id) }) }
     var login by remember { mutableStateOf<StoreDef?>(null) }
-    var interval by remember { mutableStateOf(AppGraph.repo.checkIntervalHours()) }
+    var interval by remember { mutableLongStateOf(AppGraph.repo.checkIntervalHours()) }
 
     val notifyPermission = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
@@ -127,8 +121,8 @@ fun MainScreen() {
         AppGraph.repo.reconcileClaims(AppGraph.repo.offers() + AppGraph.repo.sales())
         refresh()
         if (Build.VERSION.SDK_INT >= 33 &&
-            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS)
-            != PackageManager.PERMISSION_GRANTED
+            (ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS)
+            != PackageManager.PERMISSION_GRANTED)
         ) {
             notifyPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
         }
@@ -265,14 +259,32 @@ fun MainScreen() {
                         }
                     }
                 )
-                3 -> KeysTab(keys, onAdd = { key ->
-                    AppGraph.repo.addKey(key)
-                    refresh()
-                }, onCopy = { code ->
-                    val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                    clipboard.setPrimaryClip(ClipData.newPlainText("redeem code", code))
-                    status = "Code copied"
-                })
+                3 -> KeysTab(
+                    keys = keys,
+                    onAdd = { key ->
+                        AppGraph.repo.addKey(key)
+                        refresh()
+                        status = "Key saved to vault"
+                    },
+                    onDelete = { keyId ->
+                        AppGraph.repo.removeKey(keyId)
+                        refresh()
+                        status = "Key removed"
+                    },
+                    onCopy = { code ->
+                        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                        clipboard.setPrimaryClip(ClipData.newPlainText("redeem code", code))
+                        status = "Code copied"
+                    },
+                    onOpenUrl = { store, url ->
+                        context.startActivity(
+                            Intent(context, EscalationActivity::class.java).apply {
+                                putExtra(EscalationActivity.EXTRA_STORE, store)
+                                putExtra(EscalationActivity.EXTRA_URL, url)
+                            }
+                        )
+                    }
+                )
                 else -> SettingsTab(
                     busy = busy,
                     onUpdate = {
@@ -364,7 +376,7 @@ private fun OffersTab(
             )
             Spacer(Modifier.height(8.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf("all" to "All Stores", "epic" to "Epic Games", "steam" to "Steam", "gog" to "GOG", "prime" to "Prime Gaming").forEach { (id, label) ->
+                listOf("all" to "All Stores", "epic" to "Epic Games", "steam" to "Steam", "gog" to "GOG", "prime" to "Prime").forEach { (id, label) ->
                     val on = storeFilter == id
                     Text(
                         label,
@@ -394,6 +406,7 @@ private fun OffersTab(
                         Modifier
                             .clip(RoundedCornerShape(22.dp))
                             .background(Color(0xFF10182A))
+                            .clickable { onOpen(PendingAction(featured.store, featured.title, featured.url, featured.id)) }
                             .padding(12.dp)
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -403,7 +416,7 @@ private fun OffersTab(
                                 StoreChip(featured.store)
                                 Text(featured.title, color = Color.White, fontWeight = FontWeight.Black, fontSize = 18.sp)
                                 Text(
-                                    listOfNotNull(if (featured.store == "prime") "Included with Prime" else "Free", ClaimNotifier.storeLabel(featured.store), featured.worthUsd?.let { "was $" + "%.2f".format(it) }).joinToString(" · "),
+                                    listOfNotNull(if (featured.store == "prime") "Included with Prime" else "Free", ClaimNotifier.storeLabel(featured.store)).joinToString(" · "),
                                     color = Muted,
                                     fontSize = 12.sp
                                 )
@@ -411,7 +424,30 @@ private fun OffersTab(
                         }
                         Spacer(Modifier.height(10.dp))
                         Row(horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                            Text(if (featured.store == "prime") "PRIME" else "FREE", color = Color(0xFF042F2E), fontWeight = FontWeight.Black, modifier = Modifier.clip(RoundedCornerShape(50)).background(Color(0xFF34D399)).padding(horizontal = 12.dp, vertical = 6.dp))
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Text(
+                                    "-100%",
+                                    color = Color(0xFF042F2E),
+                                    fontWeight = FontWeight.Black,
+                                    fontSize = 11.sp,
+                                    modifier = Modifier.clip(RoundedCornerShape(6.dp)).background(Color(0xFF34D399)).padding(horizontal = 6.dp, vertical = 3.dp)
+                                )
+                                if (featured.worthUsd != null && featured.worthUsd > 0.0) {
+                                    Text(
+                                        "$" + "%.2f".format(featured.worthUsd),
+                                        color = Muted,
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.Medium,
+                                        textDecoration = TextDecoration.LineThrough
+                                    )
+                                }
+                                Text(
+                                    if (featured.store == "prime") "PRIME" else "FREE",
+                                    color = Color(0xFF34D399),
+                                    fontWeight = FontWeight.Black,
+                                    fontSize = 13.sp
+                                )
+                            }
                             val owned = isOwned(featured)
                             Text(
                                 if (owned) "In library" else "Claim",
@@ -420,7 +456,7 @@ private fun OffersTab(
                                 modifier = Modifier
                                     .clip(RoundedCornerShape(14.dp))
                                     .background(Brush.horizontalGradient(listOf(Color(0xFF34D399), Color(0xFF22D3EE))))
-                                    .clickable(enabled = !owned) { onOpen(PendingAction(featured.store, featured.title, featured.url, featured.id)) }
+                                    .clickable { onOpen(PendingAction(featured.store, featured.title, featured.url, featured.id)) }
                                     .padding(horizontal = 16.dp, vertical = 8.dp)
                             )
                         }
@@ -442,7 +478,7 @@ private fun OffersTab(
             }
             itemsIndexed(free.drop(1), key = { _, offer -> "free-${offer.store}-${offer.id}" }) { _, offer ->
                 SaleRow(offer, isOwned(offer)) {
-                    if (!isOwned(offer)) onOpen(PendingAction(offer.store, offer.title, offer.url, offer.id))
+                    onOpen(PendingAction(offer.store, offer.title, offer.url, offer.id))
                 }
             }
         }
@@ -450,7 +486,7 @@ private fun OffersTab(
             item { SectionTitle("Sales and Epic giveaways", badge = deals.size.toString(), trailing = "Live Deals") }
             itemsIndexed(deals, key = { index, offer -> "sale-$index-${offer.id}" }) { _, offer ->
                 SaleRow(offer, isOwned(offer)) {
-                    if (!isOwned(offer)) onOpen(PendingAction(offer.store, offer.title, offer.url))
+                    onOpen(PendingAction(offer.store, offer.title, offer.url, offer.id))
                 }
             }
         }
@@ -466,7 +502,6 @@ private fun OffersTab(
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun StoresTab(
     connected: Map<String, Boolean>,
@@ -550,8 +585,8 @@ private fun StoresTab(
 @Composable
 private fun SettingsTab(busy: Boolean, onUpdate: () -> Unit, onCopyLog: () -> Unit) {
     val context = LocalContext.current
-    var autoClaim by remember { mutableStateOf(true) }
-    var priceAlerts by remember { mutableStateOf(false) }
+    var autoClaim by remember { mutableStateOf(AppGraph.repo.autoClaimEnabled()) }
+    var priceAlerts by remember { mutableStateOf(AppGraph.repo.priceAlertsEnabled()) }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)) {
         Spacer(Modifier.height(12.dp))
         Column(
@@ -565,8 +600,14 @@ private fun SettingsTab(busy: Boolean, onUpdate: () -> Unit, onCopyLog: () -> Un
             Text("Customize notifications, auto-claiming and privacy", color = Muted, fontSize = 13.sp)
         }
         Spacer(Modifier.height(10.dp))
-        SettingRow("Auto-claim Epic Giveaways", "Automatically claim 100% off games every Thursday", autoClaim) { autoClaim = it }
-        SettingRow("Price Drop Alerts", "Notify when wishlist Steam deals hit historic lows", priceAlerts) { priceAlerts = it }
+        SettingRow("Auto-claim Epic Giveaways", "Automatically claim 100% off games every Thursday", autoClaim) {
+            autoClaim = it
+            AppGraph.repo.setAutoClaimEnabled(it)
+        }
+        SettingRow("Price Drop Alerts", "Notify when free giveaways and major store deals go live", priceAlerts) {
+            priceAlerts = it
+            AppGraph.repo.setPriceAlertsEnabled(it)
+        }
         Row(
             Modifier.fillMaxWidth().padding(vertical = 5.dp).clip(RoundedCornerShape(18.dp)).background(CardInk).padding(14.dp),
             verticalAlignment = Alignment.CenterVertically
@@ -621,7 +662,7 @@ private fun ActivityTab(logs: List<ClaimLogEntry>, onOpen: (ClaimLogEntry) -> Un
                 }
                 Column(horizontalAlignment = Alignment.End) {
                     Text("CLAIMED", color = Color(0xFF34D399), fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                    Text("$saved", color = Color(0xFF34D399), fontWeight = FontWeight.Black, fontSize = 28.sp)
+                    Text(saved.toString(), color = Color(0xFF34D399), fontWeight = FontWeight.Black, fontSize = 28.sp)
                 }
             }
             if (logs.isEmpty()) {
@@ -675,45 +716,274 @@ private fun outcomeLabel(outcome: String): String = when (outcome) {
 private fun KeysTab(
     keys: List<ExternalKey>,
     onAdd: (ExternalKey) -> Unit,
-    onCopy: (String) -> Unit
+    onDelete: (Long) -> Unit,
+    onCopy: (String) -> Unit,
+    onOpenUrl: (String, String) -> Unit
 ) {
     var title by remember { mutableStateOf("") }
     var code by remember { mutableStateOf("") }
-    var url by remember { mutableStateOf("") }
-    Column(Modifier.fillMaxSize()) {
-    Text("Saved redeem codes. Store sign-in is on the Logins tab.", color = Muted, fontSize = 12.sp)
-    OutlinedTextField(title, { title = it }, label = { Text("Game") }, modifier = Modifier.fillMaxWidth())
-    OutlinedTextField(code, { code = it }, label = { Text("Code") }, modifier = Modifier.fillMaxWidth())
-    OutlinedTextField(url, { url = it }, label = { Text("Redeem URL") }, modifier = Modifier.fillMaxWidth())
-    Button(
-        onClick = {
-            if (title.isBlank() || code.isBlank()) return@Button
-            onAdd(
-                ExternalKey(
-                    id = 0L,
-                    sourceStore = "prime",
-                    targetStore = "manual",
-                    gameTitle = title.trim(),
-                    redeemCode = code.trim(),
-                    redeemUrl = url.trim()
+    var selectedStore by remember { mutableStateOf("gog") }
+    var url by remember { mutableStateOf("https://www.gog.com/redeem") }
+    var showAddCard by remember { mutableStateOf(false) }
+
+    val storePresets = listOf(
+        "gog" to ("GOG" to "https://www.gog.com/redeem"),
+        "steam" to ("Steam" to "https://store.steampowered.com/account/registerkey"),
+        "epic" to ("Epic" to "https://store.epicgames.com/redeem"),
+        "prime" to ("Prime" to "https://gaming.amazon.com/"),
+        "other" to ("Other" to "")
+    )
+
+    LazyColumn(
+        Modifier
+            .fillMaxSize()
+            .padding(horizontal = 16.dp),
+        contentPadding = PaddingValues(bottom = 24.dp)
+    ) {
+        item {
+            Spacer(Modifier.height(12.dp))
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(24.dp))
+                    .background(Brush.linearGradient(listOf(Color(0xFF1E1B4B), Color(0xFF4338CA))))
+                    .padding(16.dp)
+            ) {
+                Text("Game Keys Vault", color = Color.White, fontWeight = FontWeight.Black, fontSize = 24.sp)
+                Text(
+                    "Store and easily redeem activation codes from Prime Gaming, bundles, and giveaways.",
+                    color = Color(0xFFCBD5E1),
+                    fontSize = 13.sp
                 )
+            }
+            Spacer(Modifier.height(10.dp))
+
+            // Explainer Card for new users
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(18.dp))
+                    .background(Color(0xFF10182A))
+                    .border(1.dp, Color(0x336366F1), RoundedCornerShape(18.dp))
+                    .padding(14.dp)
+            ) {
+                Text("💡 What are Game Keys?", color = Color(0xFF67E8F9), fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    "Some promotions (especially Prime Gaming and game bundles) give you a 16-25 character activation code instead of linking directly.\n\n" +
+                    "• Step 1: Copy your key from Prime Gaming or your email.\n" +
+                    "• Step 2: Save it here to keep track of your unredeemed games.\n" +
+                    "• Step 3: Tap 'Redeem' on any key to open the official store and activate it!",
+                    color = Color(0xFF94A3B8),
+                    fontSize = 12.sp,
+                    lineHeight = 18.sp
+                )
+            }
+            Spacer(Modifier.height(12.dp))
+
+            // Toggle Add Form Button / Card
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(if (showAddCard) Color(0xFF4338CA) else CardInk)
+                    .clickable { showAddCard = !showAddCard }
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(
+                    if (showAddCard) "▲ Hide Add Form" else "＋ Add New Game Key",
+                    color = Color.White,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 14.sp
+                )
+                Text(
+                    if (showAddCard) "" else "Tap to enter a code",
+                    color = Muted,
+                    fontSize = 12.sp
+                )
+            }
+
+            if (showAddCard) {
+                Spacer(Modifier.height(8.dp))
+                Column(
+                    Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(18.dp))
+                        .background(CardInk)
+                        .padding(14.dp)
+                ) {
+                    Text("Select Platform / Store:", color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
+                    Spacer(Modifier.height(6.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        storePresets.forEach { (id, preset) ->
+                            val selected = selectedStore == id
+                            Text(
+                                preset.first,
+                                color = if (selected) Color.White else Muted,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 12.sp,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(50))
+                                    .background(if (selected) Color(0xFF6366F1) else Color(0xFF1E293B))
+                                    .clickable {
+                                        selectedStore = id
+                                        if (preset.second.isNotBlank()) {
+                                            url = preset.second
+                                        }
+                                    }
+                                    .padding(horizontal = 12.dp, vertical = 6.dp)
+                            )
+                        }
+                    }
+
+                    Spacer(Modifier.height(10.dp))
+                    OutlinedTextField(
+                        value = title,
+                        onValueChange = { title = it },
+                        label = { Text("Game Title") },
+                        placeholder = { Text("e.g. Fallout 76, Doom Eternal") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    OutlinedTextField(
+                        value = code,
+                        onValueChange = { code = it },
+                        label = { Text("Activation Code") },
+                        placeholder = { Text("e.g. ABCD-1234-EFGH-5678") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    OutlinedTextField(
+                        value = url,
+                        onValueChange = { url = it },
+                        label = { Text("Store Redemption URL") },
+                        placeholder = { Text("Auto-filled by platform select") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Spacer(Modifier.height(10.dp))
+                    Button(
+                        onClick = {
+                            if (title.isBlank() || code.isBlank()) return@Button
+                            onAdd(
+                                ExternalKey(
+                                    id = 0L,
+                                    sourceStore = "manual",
+                                    targetStore = selectedStore,
+                                    gameTitle = title.trim(),
+                                    redeemCode = code.trim(),
+                                    redeemUrl = url.trim()
+                                )
+                            )
+                            title = ""
+                            code = ""
+                            showAddCard = false
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text("Save Key to Vault")
+                    }
+                }
+            }
+
+            SectionTitle(
+                "Your Saved Keys",
+                badge = keys.size.toString(),
+                trailing = if (keys.isEmpty()) null else "Tap code to copy"
             )
-            title = ""
-            code = ""
-            url = ""
-        },
-        modifier = Modifier.padding(vertical = 8.dp)
-    ) { Text("Save key") }
-    LazyColumn(Modifier.weight(1f)) {
-        itemsIndexed(keys, key = { index, key -> "key-$index-${key.id}" }) { _, key ->
-            Card(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
-                Column(Modifier.padding(12.dp)) {
-                    Text(key.gameTitle, style = MaterialTheme.typography.titleSmall)
-                    Text(key.redeemCode, style = MaterialTheme.typography.bodyMedium)
-                    TextButton(onClick = { onCopy(key.redeemCode) }) { Text("Copy code") }
+        }
+
+        if (keys.isEmpty()) {
+            item {
+                Column(
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(top = 16.dp)
+                        .clip(RoundedCornerShape(18.dp))
+                        .background(CardInk)
+                        .padding(24.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Text("🎮 No Game Keys Saved", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        "Got a redeem code from Prime Gaming or a giveaway? Tap '＋ Add New Game Key' above to save it.",
+                        color = Muted,
+                        fontSize = 12.sp,
+                        textAlign = TextAlign.Center
+                    )
                 }
             }
         }
-    }
+
+        itemsIndexed(keys, key = { index, key -> "key-$index-${key.id}" }) { _, key ->
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = 5.dp)
+                    .clip(RoundedCornerShape(18.dp))
+                    .background(CardInk)
+                    .padding(14.dp)
+            ) {
+                Row(
+                    Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        StoreChip(key.targetStore.ifBlank { key.sourceStore })
+                        Spacer(Modifier.height(4.dp))
+                        Text(key.gameTitle, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                    }
+                    Text(
+                        "✕",
+                        color = Muted,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .clickable { onDelete(key.id) }
+                            .padding(8.dp)
+                    )
+                }
+                Spacer(Modifier.height(8.dp))
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(Color(0xFF0F172A))
+                        .clickable { onCopy(key.redeemCode) }
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        key.redeemCode,
+                        color = Color(0xFF67E8F9),
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 14.sp
+                    )
+                    Text("Copy", color = Mint, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                }
+                if (key.redeemUrl.isNotBlank()) {
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        "Redeem in Store →",
+                        color = Color(0xFF22D3EE),
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 13.sp,
+                        modifier = Modifier
+                            .clickable { onOpenUrl(key.targetStore.ifBlank { key.sourceStore }, key.redeemUrl) }
+                            .padding(vertical = 4.dp)
+                    )
+                }
+            }
+        }
     }
 }

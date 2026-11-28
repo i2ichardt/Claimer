@@ -157,6 +157,26 @@ class AppRepository(context: Context) {
         writeKeys(current)
     }
 
+    fun removeKey(id: Long) = synchronized(lock) {
+        writeKeys(keys().filterNot { it.id == id })
+    }
+
+    fun priceAlertsEnabled(): Boolean = synchronized(lock) {
+        read("price_alerts.txt")?.toBooleanStrictOrNull() ?: false
+    }
+
+    fun setPriceAlertsEnabled(enabled: Boolean) = synchronized(lock) {
+        write("price_alerts.txt", enabled.toString())
+    }
+
+    fun autoClaimEnabled(): Boolean = synchronized(lock) {
+        read("auto_claim.txt")?.toBooleanStrictOrNull() ?: true
+    }
+
+    fun setAutoClaimEnabled(enabled: Boolean) = synchronized(lock) {
+        write("auto_claim.txt", enabled.toString())
+    }
+
     fun keys(): List<ExternalKey> = synchronized(lock) {
         val text = read("keys.json") ?: return emptyList()
         val arr = JSONArray(text)
