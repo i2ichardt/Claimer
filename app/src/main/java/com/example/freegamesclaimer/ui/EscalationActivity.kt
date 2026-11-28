@@ -39,6 +39,7 @@ class EscalationActivity : ComponentActivity() {
     private var urls = listOf<String>()
     private var titles = listOf<String>()
     private var stores = listOf<String>()
+    private var offerIds = listOf<String>()
     private var mainPage: WebView? = null
     private var status by mutableStateOf("Pressing Get, then Add to Library.")
 
@@ -52,6 +53,7 @@ class EscalationActivity : ComponentActivity() {
         titles = intent.getStringArrayListExtra(EXTRA_TITLES)
             ?: listOf(intent.getStringExtra(EXTRA_TITLE) ?: "Free game")
         stores = intent.getStringArrayListExtra(EXTRA_STORES) ?: List(urls.size) { storeId }
+        offerIds = intent.getStringArrayListExtra(EXTRA_IDS) ?: List(urls.size) { "" }
         setContent {
             Column(Modifier.fillMaxSize()) {
                 Text(status, modifier = Modifier.padding(16.dp))
@@ -119,8 +121,16 @@ class EscalationActivity : ComponentActivity() {
             webChromeClient = chrome
             webViewClient = object : WebViewClient() {
                 override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
-                    view.loadUrl(request.url.toString())
-                    return true
+                    val host = request.url.host?.lowercase().orEmpty()
+                    val allowed = listOf(
+                        "epicgames.com", "steampowered.com", "steamcommunity.com",
+                        "gog.com", "amazon.com", "amazon.co.uk"
+                    ).any { host == it || host.endsWith(".$it") }
+                    if (!allowed) {
+                        status = "Blocked navigation to an unrelated site: $host"
+                        return true
+                    }
+                    return false
                 }
 
                 override fun onPageFinished(view: WebView?, finishedUrl: String?) {
@@ -161,8 +171,9 @@ class EscalationActivity : ComponentActivity() {
             statusLine.startsWith("OWNED") -> {
                 status = "$title is already in the library."
                 AppGraph.repo.addLog(
-                    ClaimLogEntry(0L, url, title, store, System.currentTimeMillis(), "CLAIMED", "In library", url)
+                    ClaimLogEntry(0L, offerIds.getOrElse(queueIndex) { url }, title, store, System.currentTimeMillis(), "CLAIMED", "Ownership confirmed in store page", url)
                 )
+                AppGraph.repo.removePending(offerIds.getOrElse(queueIndex) { "" })
                 advance()
             }
             statusLine.startsWith("CAPTCHA") -> {
@@ -224,6 +235,7 @@ class EscalationActivity : ComponentActivity() {
         const val EXTRA_URLS = "urls"
         const val EXTRA_TITLES = "titles"
         const val EXTRA_STORES = "stores"
+        const val EXTRA_IDS = "offer_ids"
         private const val MATCH = ViewGroup.LayoutParams.MATCH_PARENT
         private const val CHROME_MOBILE =
             "Mozilla/5.0 (Linux; Android 14; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36"
@@ -231,12 +243,15 @@ class EscalationActivity : ComponentActivity() {
             (function(){
               var html = document.body ? document.body.innerHTML : '';
               var visible = document.body ? document.body.innerText.toLowerCase() : '';
-              if (visible.indexOf('in library') >= 0 || visible.indexOf('already in your library') >= 0) return 'OWNED';
               if (/hcaptcha|arkoselabs|recaptcha|captcha-widget|verify you are human/i.test(html)) return 'CAPTCHA';
               var nodes = document.querySelectorAll('button, [role="button"]');
               var seen = [];
-              function label(node){ return (node.innerText || '').replace(/\s+/g, ' ').trim().toLowerCase(); }
-              var order = ['add to library', 'place order', 'continue', 'confirm', 'get for free', 'get'];
+              function label(node){ return (node.innerText || node.getAttribute('aria-label') || '').replace(/\s+/g, ' ').trim().toLowerCase(); }
+              for (var own = 0; own < nodes.length; own++) {
+                var ownedLabel = label(nodes[own]);
+                if (ownedLabel === 'in library' || ownedLabel === 'owned' || ownedLabel === 'play now') return 'OWNED';
+              }
+              var order = ['add to library', 'get for free', 'get'];
               for (var i = 0; i < nodes.length; i++) {
                 var text = label(nodes[i]);
                 if (text) seen.push(text);
@@ -244,8 +259,8 @@ class EscalationActivity : ComponentActivity() {
               for (var j = 0; j < order.length; j++) {
                 for (var k = 0; k < nodes.length; k++) {
                   var text = label(nodes[k]);
-                  if (!text || text.indexOf('buy') === 0 || text.indexOf('wishlist') >= 0) continue;
-                  if (text === order[j] || text.indexOf(order[j] + ' ') === 0) {
+                  if (!text || nodes[k].disabled || nodes[k].getAttribute('aria-disabled') === 'true') continue;
+                  if (text === order[j]) {
                     nodes[k].click();
                     return 'CLICKED:' + order[j] + ' buttons=' + seen.slice(0, 8).join(' | ');
                   }
