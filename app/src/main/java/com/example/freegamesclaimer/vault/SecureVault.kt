@@ -47,7 +47,10 @@ class SecureVault(context: Context) {
         } catch (_: Exception) { emptyMap() }
     }
 
-    fun hasSession(storeId: String): Boolean = loadCookies(storeId).isNotEmpty()
+    fun hasSession(storeId: String): Boolean {
+        val raw = prefs.getString("cookies_$storeId", null) ?: return false
+        return runCatching { JSONObject(raw).length() > 0 }.getOrDefault(false)
+    }
 
     fun clear(storeId: String) {
         prefs.edit().remove("cookies_$storeId").remove("saved_$storeId").apply()
