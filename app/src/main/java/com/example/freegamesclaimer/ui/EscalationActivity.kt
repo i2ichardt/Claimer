@@ -64,6 +64,10 @@ class EscalationActivity : ComponentActivity() {
                     },
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp)
                 ) { Text("Save session and close") }
+                Button(
+                    onClick = { confirmCurrentClaim() },
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp)
+                ) { Text("I claimed this game") }
                 AndroidView(
                     modifier = Modifier.fillMaxSize(),
                     factory = { context ->
@@ -199,6 +203,20 @@ class EscalationActivity : ComponentActivity() {
                 handler.postDelayed({ tick(view, gen) }, 1200)
             }
         }
+    }
+
+    private fun confirmCurrentClaim() {
+        if (queueIndex >= urls.size) return
+        val url = urls[queueIndex]
+        val title = titles.getOrElse(queueIndex) { "Free game" }
+        val store = stores.getOrElse(queueIndex) { "epic" }
+        val offerId = offerIds.getOrElse(queueIndex) { "" }
+        AppGraph.repo.addLog(
+            ClaimLogEntry(0L, offerId.ifBlank { url }, title, store, System.currentTimeMillis(), "CLAIMED", "User confirmed claim in store", url)
+        )
+        AppGraph.repo.removePending(offerId)
+        status = "$title marked as claimed."
+        advance()
     }
 
     private fun advance() {
