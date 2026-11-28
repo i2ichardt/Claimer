@@ -29,8 +29,9 @@ class ClaimEngine(
     private val steam: SteamClaimer = SteamClaimer()
 ) {
     suspend fun discoverOnly(): List<FreeOffer> {
-        val offers = discovery.discoverOffers().filter { it.free }
+        val offers = discovery.discoverOffers().filter { it.free && isOfficialStoreUrl(it.url) }
         repo.saveOffers(offers)
+        repo.savePending(emptyList())
         return offers
     }
 
@@ -56,11 +57,11 @@ class ClaimEngine(
         val escalations = mutableListOf<PendingAction>()
 
         for (raw in offers) {
-            val offer = raw.copy(url = resolveClaimUrl(raw.url))
-            if (!offer.free || !isOfficialStoreUrl(offer.url)) {
+            if (!isOfficialStoreUrl(raw.url)) {
                 skipped++
                 continue
             }
+            val offer = raw
             if (repo.alreadyClaimed(offer.id)) {
                 skipped++
                 continue

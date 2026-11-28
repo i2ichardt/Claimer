@@ -13,19 +13,18 @@ import java.net.URL
  */
 class DiscoveryServiceImpl : DiscoveryService {
     override suspend fun discoverOffers(): List<FreeOffer> = withContext(Dispatchers.IO) {
-        val epic = fetchEpicPromotions()
-        val verified = epic.toMutableList()
-        for (hint in fetchGamerPower()) {
-            if (hint.store != "steam" && hint.store != "gog") continue
-            val official = if (hint.store == "steam") {
-                com.example.freegamesclaimer.store.verifySteamFree(hint.title)
-            } else {
-                com.example.freegamesclaimer.store.verifyGogFree(hint.title)
-            } ?: continue
-            verified += official.copy(worthUsd = hint.worthUsd ?: official.worthUsd, expiresAt = hint.expiresAt)
-        }
-        verified
-            .filter { it.free && com.example.freegamesclaimer.store.isOfficialStoreUrl(it.url) }
+        val offers = mutableListOf<FreeOffer>()
+        offers += fetchEpicPromotions()
+        offers += fetchSteamFree()
+        offers += fetchGogFree()
+        offers
+            .filter { offer ->
+                offer.free && (
+                    offer.url.startsWith("https://store.epicgames.com/en-US/p/") ||
+                        offer.url.startsWith("https://store.steampowered.com/app/") ||
+                        offer.url.startsWith("https://www.gog.com/en/game/")
+                    )
+            }
             .distinctBy { "${it.store}:${it.title.lowercase()}" }
     }
 
@@ -77,18 +76,69 @@ class DiscoveryServiceImpl : DiscoveryService {
             (0 until elements.length()).mapNotNull { i ->
                 val el = elements.optJSONObject(i) ?: return@mapNotNull null
                 if (!isFreeNow(el)) return@mapNotNull null
-                val slug = el.optString("urlSlug")
+                val slug = el.optJSONObject("catalogNs")
+                    ?.optJSONArray("mappings")
+                    ?.optJSONObject(0)
+                    ?.optString("pageSlug")
+                    ?.ifBlank { null }
+                    ?: el.optString("productSlug").substringBefore("/").ifBlank { null }
+                    ?: return@mapNotNull null
                 val categories = el.optJSONArray("categories")?.toString().orEmpty()
                 val original = el.optJSONObject("price")
                     ?.optJSONObject("totalPrice")
                     ?.optInt("originalPrice", 0) ?: 0
+                if (original <= 0) return@mapNotNull null
                 FreeOffer(
                     id = "epic-" + el.optString("id"),
                     title = el.optString("title").ifBlank { return@mapNotNull null },
                     store = "epic",
-                    url = if (slug.isNotBlank()) "https://store.epicgames.com/p/$slug" else "https://store.epicgames.com/free-games",
-                    worthUsd = if (original > 0) original / 100.0 else null,
+                    url = "https://store.epicgames.com/en-US/p/$slug",
+                    worthUsd = original / 100.0,
                     isMobile = categories.contains("EG_MOBILE"),
+                    free = true,
+                    discountPercent = 100,
+                    priceLabel = "Free"
+                )
+            }
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
+
+    private fun fetchSteamFree(): List<FreeOffer> {
+        return try {
+            val text = httpGet(
+                "https://store.steampowered.com/search/results/?start=0&count=100&infinite=1&specials=1&sort_by=Price_ASC&cc=us&l=english"
+            )
+            val html = JSONObject(text).optString("results_html")
+            parseSteamSearch(html).filter { it.free && it.discountPercent == 100 }
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
+
+    private fun fetchGogFree(): List<FreeOffer> {
+        return try {
+            val text = httpGet(
+                "https://catalog.gog.com/v1/catalog?countryCode=US&currencyCode=USD&limit=40&locale=en-US&order=desc:discount&productType=in:game&discounted=eq:true"
+            )
+            val products = JSONObject(text).optJSONArray("products") ?: return emptyList()
+            (0 until products.length()).mapNotNull { i ->
+                val product = products.optJSONObject(i) ?: return@mapNotNull null
+                val title = product.optString("title")
+                if (title.isBlank() || title.contains("demo", ignoreCase = true)) return@mapNotNull null
+                val slug = product.optString("slug")
+                if (slug.isBlank()) return@mapNotNull null
+                val price = product.optJSONObject("price") ?: return@mapNotNull null
+                val finalAmount = price.optJSONObject("finalMoney")?.optString("amount")?.toDoubleOrNull()
+                val baseAmount = price.optJSONObject("baseMoney")?.optString("amount")?.toDoubleOrNull()
+                if (finalAmount != 0.0 || baseAmount == null || baseAmount <= 0.0) return@mapNotNull null
+                FreeOffer(
+                    id = "gog-" + product.optString("id", slug),
+                    title = title,
+                    store = "gog",
+                    url = "https://www.gog.com/en/game/$slug",
+                    worthUsd = baseAmount,
                     free = true,
                     discountPercent = 100,
                     priceLabel = "Free"

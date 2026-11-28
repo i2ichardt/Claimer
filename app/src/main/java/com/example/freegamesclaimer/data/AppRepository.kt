@@ -150,6 +150,23 @@ class AppRepository(context: Context) {
         }
     }
 
+    fun keepOfficialOnly() = synchronized(lock) {
+        saveOffers(offers().filter { officialStore(it.url) })
+        savePending(pending().filter { officialStore(it.url) })
+    }
+
+    private fun officialStore(url: String): Boolean {
+        val host = try {
+            java.net.URI(url).host?.lowercase().orEmpty()
+        } catch (_: Exception) {
+            ""
+        }
+        if (host == "store.epicgames.com") return url.contains("/p/")
+        if (host == "store.steampowered.com") return url.contains("/app/")
+        if (host == "www.gog.com") return url.contains("/game/")
+        return false
+    }
+
     private fun encodeOffers(offers: List<FreeOffer>): String = JSONArray().apply {
         offers.forEach { o ->
             put(JSONObject().apply {

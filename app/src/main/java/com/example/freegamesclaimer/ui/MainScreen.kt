@@ -55,7 +55,11 @@ import com.example.freegamesclaimer.data.PendingAction
 import com.example.freegamesclaimer.data.SteamDbScraper
 import com.example.freegamesclaimer.notification.ClaimNotifier
 import com.example.freegamesclaimer.worker.WorkScheduler
+import com.example.freegamesclaimer.BuildConfig
+import com.example.freegamesclaimer.update.AppUpdater
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.text.DateFormat
 import java.util.Date
 
@@ -89,15 +93,6 @@ fun MainScreen() {
         ActivityResultContracts.RequestPermission()
     ) { }
 
-    LaunchedEffect(Unit) {
-        if (Build.VERSION.SDK_INT >= 33 &&
-            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS)
-            != PackageManager.PERMISSION_GRANTED
-        ) {
-            notifyPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
-        }
-    }
-
     fun refresh() {
         offers = AppGraph.repo.offers().filter { it.free }
         sales = AppGraph.repo.sales()
@@ -105,6 +100,17 @@ fun MainScreen() {
         logs = AppGraph.repo.logs()
         keys = AppGraph.repo.keys()
         connected = STORES.associate { it.id to AppGraph.vault.hasSession(it.id) }
+    }
+
+    LaunchedEffect(Unit) {
+        AppGraph.repo.keepOfficialOnly()
+        refresh()
+        if (Build.VERSION.SDK_INT >= 33 &&
+            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS)
+            != PackageManager.PERMISSION_GRANTED
+        ) {
+            notifyPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
     }
 
     Scaffold(
@@ -124,6 +130,30 @@ fun MainScreen() {
         Column(Modifier.fillMaxSize().padding(padding).padding(horizontal = 16.dp)) {
             Text("Free Games Claimer", style = MaterialTheme.typography.headlineSmall)
             Text(status, style = MaterialTheme.typography.bodySmall)
+            OutlinedButton(
+                onClick = {
+                    scope.launch {
+                        busy = true
+                        status = "Checking GitHub for a newer build"
+                        try {
+                            val newer = withContext(Dispatchers.IO) { AppUpdater.findNewer(BuildConfig.VERSION_NAME) }
+                            if (newer == null) {
+                                status = "Already on ${BuildConfig.VERSION_NAME}"
+                            } else {
+                                status = "Downloading ${newer.version}"
+                                val file = withContext(Dispatchers.IO) { AppUpdater.download(context, newer.downloadUrl) }
+                                status = "Confirm the install prompt"
+                                AppUpdater.install(context, file)
+                            }
+                        } catch (e: Exception) {
+                            status = e.message ?: "Update failed"
+                        }
+                        busy = false
+                    }
+                },
+                enabled = !busy,
+                modifier = Modifier.fillMaxWidth()
+            ) { Text("Update from GitHub") }
             if (busy) {
                 Spacer(Modifier.height(8.dp))
                 LinearProgressIndicator(Modifier.fillMaxWidth())
@@ -142,7 +172,7 @@ fun MainScreen() {
                             status = "Looking for free games only"
                             val found = AppGraph.engine.discoverOnly()
                             refresh()
-                            status = "${found.size} free games. Data via GamerPower.com"
+                            status = "${found.size} free on Epic, Steam, or GOG"
                             busy = false
                         }
                     },
@@ -303,7 +333,7 @@ private fun OffersTab(
             Text("Free", style = MaterialTheme.typography.titleMedium)
         }
         if (offers.isEmpty()) {
-            item { Text("No free games cached. Find free only lists $0 games.") }
+            item { Text("No free games cached. Find free checks Epic, Steam, and GOG for a $0 price.") }
         }
         itemsIndexed(offers, key = { index, offer -> "free-$index-${offer.id}" }) { _, offer ->
             Card(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
