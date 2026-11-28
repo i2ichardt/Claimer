@@ -25,7 +25,7 @@ class DiscoveryServiceImpl : DiscoveryService {
                         offer.url.startsWith("https://www.gog.com/en/game/")
                     )
             }
-            .distinctBy { "${it.store}:${it.title.lowercase()}" }
+            .distinctBy { "${it.store}:${it.id}" }
     }
 
     suspend fun searchSales(): List<FreeOffer> = withContext(Dispatchers.IO) {
@@ -35,32 +35,6 @@ class DiscoveryServiceImpl : DiscoveryService {
         sales
             .filter { !it.free }
             .distinctBy { "${it.store}:${it.title.lowercase()}" }
-    }
-
-    private fun fetchGamerPower(): List<FreeOffer> {
-        return try {
-            val text = httpGet(
-                "https://www.gamerpower.com/api/filter?platform=epic-games-store+steam+gog&type=game"
-            )
-            val arr = JSONArray(text)
-            (0 until arr.length()).mapNotNull { i ->
-                val o = arr.optJSONObject(i) ?: return@mapNotNull null
-                val platforms = o.optString("platforms")
-                FreeOffer(
-                    id = o.opt("id")?.toString() ?: return@mapNotNull null,
-                    title = o.optString("title").ifBlank { return@mapNotNull null },
-                    store = storeFromPlatforms(platforms),
-                    url = o.optString("open_giveaway_url"),
-                    worthUsd = parseWorth(o.optString("worth")),
-                    expiresAt = o.optString("end_date").ifBlank { null },
-                    free = true,
-                    discountPercent = 100,
-                    priceLabel = "Free"
-                )
-            }
-        } catch (_: Exception) {
-            emptyList()
-        }
     }
 
     private fun fetchEpicPromotions(): List<FreeOffer> {
@@ -127,7 +101,12 @@ class DiscoveryServiceImpl : DiscoveryService {
                 "https://store.steampowered.com/search/results/?start=0&count=100&infinite=1&specials=1&sort_by=Price_ASC&cc=us&l=english"
             )
             val html = JSONObject(text).optString("results_html")
-            parseSteamSearch(html).filter { it.free && it.discountPercent == 100 }
+            parseSteamSearch(html)
+                .filter { it.free && it.discountPercent == 100 }
+                .map { offer ->
+                    val appId = Regex("""/app/(\d+)""").find(offer.url)?.groupValues?.getOrNull(1)
+                    offer.copy(packageId = appId?.let(::resolveSteamPackageId))
+                }
         } catch (_: Exception) {
             emptyList()
         }
@@ -163,6 +142,23 @@ class DiscoveryServiceImpl : DiscoveryService {
             }
         } catch (_: Exception) {
             emptyList()
+        }
+    }
+
+    /**
+     * Steam search exposes an app ID, not the package ID required by addfreelicense.
+     * Resolve only unambiguous single-package apps; unresolved apps go to browser review.
+     */
+    private fun resolveSteamPackageId(appId: String): String? {
+        return try {
+            val text = httpGet("https://store.steampowered.com/api/appdetails?appids=$appId&cc=us&l=en")
+            val root = JSONObject(text).optJSONObject(appId) ?: return null
+            if (!root.optBoolean("success")) return null
+            val packages = root.optJSONObject("data")?.optJSONArray("packages") ?: return null
+            if (packages.length() != 1) return null
+            packages.opt(0)?.toString()?.takeIf { it.toLongOrNull() != null }
+        } catch (_: Exception) {
+            null
         }
     }
 
@@ -273,8 +269,19 @@ class DiscoveryServiceImpl : DiscoveryService {
             ?.optJSONObject("totalPrice")
             ?.optInt("discountPrice", -1) ?: -1
         if (discountPrice != 0) return false
-        val current = element.optJSONObject("promotions")?.optJSONArray("promotionalOffers") ?: return false
-        return current.length() > 0
+        val groups = element.optJSONObject("promotions")?.optJSONArray("promotionalOffers") ?: return false
+        val now = java.time.Instant.now()
+        for (i in 0 until groups.length()) {
+            val group = groups.optJSONObject(i) ?: continue
+            val offers = group.optJSONArray("promotionalOffers") ?: continue
+            for (j in 0 until offers.length()) {
+                val promotion = offers.optJSONObject(j) ?: continue
+                val start = runCatching { java.time.Instant.parse(promotion.optString("startDate")) }.getOrNull() ?: continue
+                val end = runCatching { java.time.Instant.parse(promotion.optString("endDate")) }.getOrNull() ?: continue
+                if (!now.isBefore(start) && now.isBefore(end)) return true
+            }
+        }
+        return false
     }
 
     private fun storeFromPlatforms(platforms: String): String {
