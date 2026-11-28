@@ -1,35 +1,35 @@
-# Free Games Claimer Android
+# Free Games Claimer
 
-Native Android app that periodically discovers and claims free-to-keep games on **Steam**, **Epic Games Store**, **Amazon Prime Gaming (Luna)**, and **GOG**.
+Android app that finds temporarily free games and claims the ones it can without leaving your phone.
 
-Built as a clean-room Two-Tier Hybrid Claimer:
-- **Tier 1**: Silent background WorkManager + authenticated HTTP claims (GOG first).
-- **Tier 2**: Notification-driven in-app WebView escalation for CAPTCHA, OTP, or expired sessions.
+Stores: Epic Games Store, Steam, GOG, and Amazon Prime Gaming (Luna).
 
-## Phase 1 Status (Foundation)
-- [x] Project scaffold (Kotlin + Jetpack Compose)
-- [x] WebView cookie capture for all four stores
-- [x] GamerPower + Epic freeGamesPromotions discovery
-- [x] GOG `/giveaway/claim` HTTP claimer scaffold
-- [ ] Proto DataStore + Tink encrypted vault
-- [ ] Room + SQLCipher persistence
-- [ ] WorkManager scheduling + notifications
-- [ ] Steam addFreeLicense + Epic GraphQL (Phase 2)
+## What it does
 
-## Building
-1. Open in Android Studio (Hedgehog or later).
-2. Sync Gradle (minSdk 26, targetSdk 34).
-3. Run on device/emulator.
-4. Grant notification permission when prompted.
+- Pulls current giveaways from the GamerPower filter API and Epic's public promotions feed.
+- Signs you in once inside the app and keeps only the session cookies, encrypted on device. Passwords are not saved.
+- GOG giveaways are claimed with a signed-in HTTP request.
+- Steam package giveaways (`subid` in the URL) are claimed through the store free-license endpoint, capped at 25 activations per 90 minutes.
+- Epic and Prime open a notification that loads the checkout page, because those stores usually show a captcha.
+- A key list holds Prime codes you have to redeem by hand.
+- A background check runs every 1, 6, 12, or 24 hours and again after reboot.
 
-## Important
-- **Use at your own risk.** Automating claims may violate store Terms of Service.
-- Prefer Cookie/Token-Only mode; never store passwords unless you explicitly opt in.
-- GamerPower attribution is required.
-- Sessions stay on-device only.
+## Risk
 
-## References (behavioral only)
-See DESIGN.md for the full architecture, risk matrix, and phased roadmap. Upstream projects (vogler/free-games-claimer, spin311/epic-free-games-claim, GameNative) were used as behavioral references only to avoid copyleft issues.
+Store automation can violate terms of service and can lock an account. Prefer a secondary account. This project does not bypass captchas.
 
-## License
-MIT (scaffolding). Store-specific claim logic is clean-room.
+GamerPower data is shown with attribution. The app does not resell that feed.
+
+## Build
+
+Open the project in Android Studio (AGP 8.2, JDK 17) and run it, or:
+
+```bash
+./gradlew assembleRelease
+```
+
+The release APK is signed with the debug key so it can be sideloaded. Pushing `main` runs GitHub Actions and attaches that APK to a prerelease.
+
+## Layout
+
+Claim discovery and store calls live under `app/src/main/java/com/example/freegamesclaimer/`. `ClaimEngine` is the silent pass. `EscalationActivity` is the in-app browser used when a claim needs you.

@@ -5,29 +5,32 @@ import kotlinx.coroutines.withContext
 import java.net.HttpURLConnection
 import java.net.URL
 
-/**
- * Clean-room GOG claimer based on public endpoint behavior.
- * Uses authenticated cookies (gog-al / gog_us) captured via WebView.
- */
+/** Authenticated GET against GOG's public giveaway claim endpoint. */
 class GogClaimer {
     suspend fun claim(cookies: Map<String, String>): Result<String> = withContext(Dispatchers.IO) {
+        if (cookies.isEmpty()) return@withContext Result.failure(IllegalStateException("GOG session missing"))
         try {
-            val cookieHeader = cookies.entries.joinToString("; ") { "${it.key}=${it.value}" }
-            val url = URL("https://www.gog.com/giveaway/claim")
-            val conn = url.openConnection() as HttpURLConnection
+            val conn = URL("https://www.gog.com/giveaway/claim").openConnection() as HttpURLConnection
             conn.requestMethod = "GET"
-            conn.setRequestProperty("Cookie", cookieHeader)
-            conn.setRequestProperty("User-Agent", "Mozilla/5.0 (Android)")
+            conn.instanceFollowRedirects = false
+            conn.setRequestProperty("Cookie", cookies.toHeader())
+            conn.setRequestProperty("User-Agent", USER_AGENT)
+            conn.setRequestProperty("Accept", "text/html,application/json")
             conn.connectTimeout = 15000
             conn.readTimeout = 15000
             val code = conn.responseCode
-            if (code in 200..299) {
-                Result.success("GOG claim request succeeded (HTTP $code). Verify in library.")
-            } else {
-                Result.failure(Exception("GOG claim failed: HTTP $code"))
+            when (code) {
+                in 200..399 -> Result.success("GOG claim accepted (HTTP $code)")
+                401, 403 -> Result.failure(IllegalStateException("GOG session expired (HTTP $code)"))
+                else -> Result.failure(IllegalStateException("GOG claim failed (HTTP $code)"))
             }
         } catch (e: Exception) {
             Result.failure(e)
         }
     }
 }
+
+internal const val USER_AGENT = "Mozilla/5.0 (Linux; Android 14) FreeGamesClaimer/0.1"
+
+internal fun Map<String, String>.toHeader(): String =
+    entries.joinToString("; ") { "${it.key}=${it.value}" }
