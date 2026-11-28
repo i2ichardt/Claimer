@@ -182,19 +182,35 @@ internal fun StoreChip(store: String) {
 @Composable
 internal fun GameArt(url: String?, title: String, modifier: Modifier = Modifier) {
     val context = LocalContext.current
-    AsyncImage(
-        model = ImageRequest.Builder(context)
-            .data(url)
-            .addHeader("Referer", "https://store.steampowered.com/")
-            .addHeader("User-Agent", "Mozilla/5.0 (Linux; Android 14; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36")
-            .crossfade(true)
-            .build(),
-        contentDescription = title,
-        contentScale = ContentScale.Crop,
+    val imageUrl = url?.trim()?.takeIf {
+        it.startsWith("https://", ignoreCase = true) || it.startsWith("http://", ignoreCase = true)
+    }
+    Box(
         modifier = modifier
             .clip(RoundedCornerShape(14.dp))
-            .background(Color(0xFF1E293B))
-    )
+            .background(Color(0xFF1E293B)),
+        contentAlignment = Alignment.Center
+    ) {
+        // Keep a visible fallback underneath the image so broken or missing artwork
+        // never leaves an empty tile.
+        Text(
+            title.trim().firstOrNull()?.uppercase() ?: "?",
+            color = Color(0xFFCBD5E1),
+            fontWeight = FontWeight.Black,
+            fontSize = 22.sp
+        )
+        if (imageUrl != null) {
+            AsyncImage(
+                model = ImageRequest.Builder(context)
+                    .data(imageUrl)
+                    .crossfade(true)
+                    .build(),
+                contentDescription = title,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxWidth().height(120.dp).then(modifier)
+            )
+        }
+    }
 }
 
 @Composable
