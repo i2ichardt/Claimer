@@ -23,7 +23,8 @@ class SecureVault(context: Context) {
     }
 
     fun saveCookies(storeId: String, cookies: Map<String, String>) {
-        val json = runCatching {
+        val isLegacyUnscopedCapture = cookies.keys.none { it.contains("::") }
+        val json = if (isLegacyUnscopedCapture) JSONObject() else runCatching {
             JSONObject(prefs.getString("cookies_$storeId", null) ?: "{}")
         }.getOrElse { JSONObject() }
         cookies.forEach { (key, value) -> json.put(key, value) }
