@@ -190,12 +190,8 @@ class EscalationActivity : ComponentActivity() {
                 handler.postDelayed({ tick(view, gen) }, 1500)
             }
             attempts >= 8 -> {
-                status = "Stopped on $title. The error log has the page details."
-                ClaimReport.append(this, title, url, "timeout $statusLine")
-                AppGraph.repo.addLog(
-                    ClaimLogEntry(0L, url, title, store, System.currentTimeMillis(), "FAILED", statusLine, url)
-                )
-                advance()
+                status = "Waiting for you to finish the claim for $title. Tap I claimed this game after the store confirms it."
+                ClaimReport.append(this, title, url, "manual claim required: $statusLine")
             }
             else -> {
                 attempts++
