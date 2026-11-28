@@ -349,7 +349,7 @@ class DiscoveryServiceImpl : DiscoveryService {
         val conn = URL(url).openConnection() as HttpURLConnection
         conn.requestMethod = "GET"
         conn.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 14) FreeGamesClaimer/0.1.1")
-        conn.setRequestProperty("Accept", "application/json,text/html")
+        conn.setRequestProperty("Accept", "application/json,application/atom+xml,application/xml,text/html,*/*")
         conn.connectTimeout = 15000
         conn.readTimeout = 20000
         val stream = if (conn.responseCode >= 400) conn.errorStream else conn.inputStream
