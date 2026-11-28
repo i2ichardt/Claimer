@@ -50,7 +50,7 @@ class DiscoveryServiceImpl : DiscoveryService {
         return try {
             val xml = httpGet("https://feed.eikowagenknecht.com/lootscraper_amazon_game.xml")
             val parser = Xml.newPullParser()
-            parser.setInput(StringReader(xml), "UTF-8")
+            parser.setInput(xml.byteInputStream(Charsets.UTF_8), "UTF-8")
             val found = mutableListOf<FreeOffer>()
             var title = ""
             var externalId = ""

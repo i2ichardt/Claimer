@@ -98,7 +98,7 @@ class AppRepository(context: Context) {
     }
 
     fun alreadyClaimed(offerId: String, title: String = "", store: String = "", url: String = ""): Boolean =
-        logs().any { it.outcome == "CLAIMED" && sameGame(it, offerId, title, url) }
+        logs().any { it.outcome == "CLAIMED" && sameGame(it, offerId, title, url, store) }
 
     fun reconcileClaims(offers: List<FreeOffer>) = synchronized(lock) {
         val named = logs().map { entry ->
@@ -129,7 +129,7 @@ class AppRepository(context: Context) {
         }.toString())
     }
 
-    private fun sameGame(entry: ClaimLogEntry, offerId: String, title: String, url: String): Boolean {
+    private fun sameGame(entry: ClaimLogEntry, offerId: String, title: String, url: String, store: String = ""): Boolean {
         if (entry.offerId.isNotBlank() && entry.offerId == offerId) return true
         val left = gameKey(entry.url) ?: gameKey(entry.offerId)
         val right = gameKey(url) ?: gameKey(offerId)

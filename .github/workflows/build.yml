@@ -16,12 +16,12 @@ jobs:
       - name: Publish GitHub release
         uses: softprops/action-gh-release@v2
         with:
-          files: dist/claimer-0.1.7-release.apk
-          tag_name: v0.1.7
-          name: Claimer 0.1.7
+          files: dist/claimer-0.1.8-release.apk
+          tag_name: v0.1.8
+          name: Claimer 0.1.8
           body: |
-            Sideload build of Free Games Claimer 0.1.7.
-            Sale rows show the real original price. Owned games are marked In library instead of Claim. Activity no longer lists the same game twice.
+            Sideload build of Free Games Claimer 0.1.8.
+            Store claim flow from fix/store-claim-flow: Prime discovery, scoped sessions, and manual confirmation instead of a silent checkout.
           draft: false
           prerelease: true
           fail_on_unmatched_files: true
