@@ -52,10 +52,8 @@ fun LoginWebViewDialog(
             )
             Button(
                 onClick = {
-                    val hosts = listOf(loginUrl, "https://www.gog.com", "https://auth.gog.com", "https://login.gog.com")
-                    val map = hosts.flatMap { host ->
-                        CookieManager.getInstance().getCookie(host).orEmpty().split(';')
-                    }.map { it.trim() }.filter { it.contains('=') }.associate {
+                    val raw = CookieManager.getInstance().getCookie(loginUrl).orEmpty()
+                    val map = raw.split(';').map { it.trim() }.filter { it.contains('=') }.associate {
                         val parts = it.split('=', limit = 2)
                         parts[0] to parts.getOrElse(1) { "" }
                     }
