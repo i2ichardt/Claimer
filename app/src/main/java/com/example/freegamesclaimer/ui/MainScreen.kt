@@ -9,6 +9,7 @@ import android.content.pm.PackageManager
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -21,11 +22,15 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.LinearProgressIndicator
@@ -46,8 +51,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import coil.compose.AsyncImage
 import androidx.core.content.ContextCompat
 import com.example.freegamesclaimer.AppGraph
 import com.example.freegamesclaimer.data.ClaimLogEntry
@@ -71,7 +81,7 @@ private data class StoreDef(val id: String, val name: String, val loginUrl: Stri
 private val STORES = listOf(
     StoreDef("epic", "Epic Games Store", "https://www.epicgames.com/id/login"),
     StoreDef("steam", "Steam", "https://store.steampowered.com/login/"),
-    StoreDef("gog", "GOG", "https://auth.gog.com/auth"),
+    StoreDef("gog", "GOG", "https://www.gog.com/en"),
     StoreDef("prime", "Prime Gaming", "https://luna.amazon.com/")
 )
 
@@ -117,9 +127,11 @@ fun MainScreen() {
     }
 
     Scaffold(
+        containerColor = Color(0xFF0B0F1A),
+        contentColor = Color.White,
         bottomBar = {
-            NavigationBar {
-                listOf("Offers", "Stores", "Activity", "Keys", "Settings").forEachIndexed { index, label ->
+            NavigationBar(containerColor = Color(0xFF0F1526)) {
+                listOf("Offers", "Stores", "Activity", "Logins", "Settings").forEachIndexed { index, label ->
                     NavigationBarItem(
                         selected = tab == index,
                         onClick = { tab = index },
@@ -131,8 +143,8 @@ fun MainScreen() {
         }
     ) { padding ->
         Column(Modifier.fillMaxSize().padding(padding).padding(horizontal = 16.dp)) {
-            Text("Free Games Claimer", style = MaterialTheme.typography.headlineSmall)
-            Text(status, style = MaterialTheme.typography.bodySmall)
+            Text("Free Games Claimer", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Black)
+            Text(status, style = MaterialTheme.typography.bodySmall, color = Color(0xFFCBD5E1))
             if (busy) {
                 Spacer(Modifier.height(8.dp))
                 LinearProgressIndicator(Modifier.fillMaxWidth())
@@ -313,8 +325,18 @@ private fun OffersTab(
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
         item {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(onClick = onDiscover, enabled = !busy) { Text("Find free") }
-                Button(onClick = onClaim, enabled = !busy) { Text("Claim now") }
+                Button(
+                    onClick = onDiscover,
+                    enabled = !busy,
+                    modifier = Modifier.weight(1f),
+                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF6D28D9))
+                ) { Text("Find free") }
+                Button(
+                    onClick = onClaim,
+                    enabled = !busy,
+                    modifier = Modifier.weight(1f),
+                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF34D399), contentColor = Color(0xFF042F2E))
+                ) { Text("Claim now", fontWeight = FontWeight.Bold) }
             }
             Spacer(Modifier.height(8.dp))
             OutlinedButton(onClick = onSearchSales, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
@@ -347,20 +369,7 @@ private fun OffersTab(
             item { Text("No free games cached. Find free checks Epic, Steam, and GOG for a $0 price.") }
         }
         itemsIndexed(offers, key = { index, offer -> "free-$index-${offer.id}" }) { _, offer ->
-            Card(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
-                Column(Modifier.padding(12.dp)) {
-                    Text(offer.title, style = MaterialTheme.typography.titleMedium)
-                    Text(
-                        listOfNotNull(
-                            "Free",
-                            ClaimNotifier.storeLabel(offer.store),
-                            offer.worthUsd?.let { "was $" + "%.2f".format(it) },
-                            offer.expiresAt?.take(16)
-                        ).joinToString(" · "),
-                        style = MaterialTheme.typography.bodySmall
-                    )
-                }
-            }
+            OfferRow(offer)
         }
         if (sales.isNotEmpty()) {
             item {
@@ -368,20 +377,49 @@ private fun OffersTab(
                 Text("Sales and Epic giveaways", style = MaterialTheme.typography.titleMedium)
             }
             itemsIndexed(sales, key = { index, offer -> "sale-$index-${offer.id}" }) { _, offer ->
-                Card(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
-                    Column(Modifier.padding(12.dp)) {
-                        Text(offer.title, style = MaterialTheme.typography.titleSmall)
-                        Text(
-                            listOfNotNull(
-                                ClaimNotifier.storeLabel(offer.store),
-                                offer.worthUsd?.let { "normally $" + "%.2f".format(it) },
-                                offer.priceLabel
-                            ).joinToString(" · "),
-                            style = MaterialTheme.typography.bodySmall
-                        )
-                    }
-                }
+                OfferRow(offer)
             }
+        }
+    }
+}
+
+@Composable
+private fun OfferRow(offer: FreeOffer) {
+    Card(
+        modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+        colors = CardDefaults.cardColors(containerColor = Color(0xFF141B2D)),
+        shape = RoundedCornerShape(18.dp)
+    ) {
+        Row(Modifier.padding(10.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            AsyncImage(
+                model = offer.imageUrl,
+                contentDescription = offer.title,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier
+                    .width(96.dp)
+                    .height(64.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(Color(0xFF1E293B))
+            )
+            Column(Modifier.weight(1f)) {
+                Text(offer.title, color = Color.White, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleSmall)
+                Text(
+                    listOfNotNull(
+                        ClaimNotifier.storeLabel(offer.store),
+                        offer.worthUsd?.let { "normally $" + "%.2f".format(it) }
+                    ).joinToString(" · "),
+                    color = Color(0xFF94A3B8),
+                    style = MaterialTheme.typography.bodySmall
+                )
+            }
+            Text(
+                if (offer.free) "Free" else (offer.priceLabel ?: "Sale"),
+                color = if (offer.free) Color(0xFF042F2E) else Color(0xFFFCD34D),
+                fontWeight = FontWeight.Black,
+                modifier = Modifier
+                    .background(if (offer.free) Color(0xFF34D399) else Color(0x33F59E0B), RoundedCornerShape(12.dp))
+                    .padding(horizontal = 10.dp, vertical = 6.dp)
+            )
         }
     }
 }
@@ -499,7 +537,7 @@ private fun KeysTab(
     var code by remember { mutableStateOf("") }
     var url by remember { mutableStateOf("") }
     Column(Modifier.fillMaxSize()) {
-    Text("Prime codes that cannot be redeemed automatically.", style = MaterialTheme.typography.bodySmall)
+    Text("Saved redeem codes. Store sign-in stays on the Stores tab.", style = MaterialTheme.typography.bodySmall)
     OutlinedTextField(title, { title = it }, label = { Text("Game") }, modifier = Modifier.fillMaxWidth())
     OutlinedTextField(code, { code = it }, label = { Text("Code") }, modifier = Modifier.fillMaxWidth())
     OutlinedTextField(url, { url = it }, label = { Text("Redeem URL") }, modifier = Modifier.fillMaxWidth())

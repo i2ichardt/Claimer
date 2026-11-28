@@ -97,12 +97,28 @@ class DiscoveryServiceImpl : DiscoveryService {
                     isMobile = categories.contains("EG_MOBILE"),
                     free = true,
                     discountPercent = 100,
-                    priceLabel = "Free"
+                    priceLabel = "Free",
+                    imageUrl = epicImage(el)
                 )
             }
         } catch (_: Exception) {
             emptyList()
         }
+    }
+
+    private fun epicImage(element: JSONObject): String? {
+        val images = element.optJSONArray("keyImages") ?: return null
+        var fallback: String? = null
+        for (i in 0 until images.length()) {
+            val image = images.optJSONObject(i) ?: continue
+            val url = image.optString("url")
+            val full = if (url.startsWith("//")) "https:$url" else url
+            if (!full.startsWith("http")) continue
+            val type = image.optString("type")
+            if (type == "OfferImageTall" || type == "Thumbnail") return full
+            if (fallback == null) fallback = full
+        }
+        return fallback
     }
 
     private fun fetchSteamFree(): List<FreeOffer> {
@@ -141,7 +157,8 @@ class DiscoveryServiceImpl : DiscoveryService {
                     worthUsd = baseAmount,
                     free = true,
                     discountPercent = 100,
-                    priceLabel = "Free"
+                    priceLabel = "Free",
+                    imageUrl = product.optString("coverHorizontal").ifBlank { null }
                 )
             }
         } catch (_: Exception) {
@@ -188,7 +205,8 @@ class DiscoveryServiceImpl : DiscoveryService {
                 free = free,
                 discountPercent = discount,
                 priceLabel = price,
-                worthUsd = if (free || cents == null) null else cents / 100.0
+                worthUsd = if (free || cents == null) null else cents / 100.0,
+                imageUrl = "https://cdn.akamai.steamstatic.com/steam/apps/$appId/header.jpg"
             )
         }
     }
@@ -207,7 +225,8 @@ class DiscoveryServiceImpl : DiscoveryService {
                 url = "https://store.steampowered.com/app/$appId/",
                 free = free,
                 discountPercent = discount,
-                priceLabel = if (free) "Free" else row.price.ifBlank { discount?.let { "-$it%" } }
+                priceLabel = if (free) "Free" else row.price.ifBlank { discount?.let { "-$it%" } },
+                imageUrl = "https://cdn.akamai.steamstatic.com/steam/apps/$appId/header.jpg"
             )
         }
     }
@@ -236,7 +255,8 @@ class DiscoveryServiceImpl : DiscoveryService {
                     url = if (slug.isBlank()) "https://www.gog.com/games" else "https://www.gog.com/game/$slug",
                     free = false,
                     discountPercent = discount,
-                    priceLabel = finalMoney?.let { if (it.startsWith("$")) it else "$$it" }
+                    priceLabel = finalMoney?.let { if (it.startsWith("$")) it else "$$it" },
+                    imageUrl = p.optString("coverHorizontal").ifBlank { null }
                 )
             }
         } catch (_: Exception) {

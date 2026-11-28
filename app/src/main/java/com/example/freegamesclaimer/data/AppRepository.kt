@@ -29,6 +29,7 @@ class AppRepository(context: Context) {
                     put("free", o.free)
                     put("discountPercent", o.discountPercent ?: JSONObject.NULL)
                     put("priceLabel", o.priceLabel ?: JSONObject.NULL)
+                    put("imageUrl", o.imageUrl ?: JSONObject.NULL)
                 })
             }
         }.toString())
@@ -49,7 +50,8 @@ class AppRepository(context: Context) {
                 isMobile = o.optBoolean("isMobile"),
                 free = o.optBoolean("free", false),
                 discountPercent = if (o.isNull("discountPercent")) null else o.optInt("discountPercent"),
-                priceLabel = if (o.isNull("priceLabel")) null else o.optString("priceLabel")
+                priceLabel = if (o.isNull("priceLabel")) null else o.optString("priceLabel"),
+                imageUrl = if (o.isNull("imageUrl")) null else o.optString("imageUrl").ifBlank { null }
             )
         }
     }
@@ -205,6 +207,7 @@ class AppRepository(context: Context) {
                 put("free", o.free)
                 put("discountPercent", o.discountPercent ?: JSONObject.NULL)
                 put("priceLabel", o.priceLabel ?: JSONObject.NULL)
+                put("imageUrl", o.imageUrl ?: JSONObject.NULL)
             })
         }
     }.toString()
@@ -224,7 +227,8 @@ class AppRepository(context: Context) {
                 isMobile = o.optBoolean("isMobile"),
                 free = o.optBoolean("free", false),
                 discountPercent = if (o.isNull("discountPercent")) null else o.optInt("discountPercent"),
-                priceLabel = if (o.isNull("priceLabel")) null else o.optString("priceLabel")
+                priceLabel = if (o.isNull("priceLabel")) null else o.optString("priceLabel"),
+                imageUrl = if (o.isNull("imageUrl")) null else o.optString("imageUrl").ifBlank { null }
             )
         }
     }

@@ -10,7 +10,8 @@ data class FreeOffer(
     val isMobile: Boolean = false,
     val free: Boolean = false,
     val discountPercent: Int? = null,
-    val priceLabel: String? = null
+    val priceLabel: String? = null,
+    val imageUrl: String? = null
 )
 
 data class ClaimLogEntry(
