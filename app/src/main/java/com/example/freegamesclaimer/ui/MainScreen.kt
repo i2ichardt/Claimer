@@ -54,6 +54,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
@@ -71,6 +72,8 @@ import com.example.freegamesclaimer.worker.WorkScheduler
 import com.example.freegamesclaimer.BuildConfig
 import com.example.freegamesclaimer.update.AppUpdater
 import com.example.freegamesclaimer.update.ClaimReport
+import androidx.compose.ui.tooling.preview.Preview
+import com.example.freegamesclaimer.ui.theme.FreeGamesClaimerTheme
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -88,25 +91,30 @@ private val STORES = listOf(
 
 @Composable
 fun MainScreen() {
+    val isPreview = LocalInspectionMode.current
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var tab by remember { mutableIntStateOf(0) }
     var status by remember { mutableStateOf("Connect a store, then claim. Sessions stay on this phone.") }
     var busy by remember { mutableStateOf(false) }
-    var offers by remember { mutableStateOf(AppGraph.repo.offers().filter { it.free }) }
-    var sales by remember { mutableStateOf(AppGraph.repo.sales()) }
-    var pending by remember { mutableStateOf(AppGraph.repo.pending()) }
-    var logs by remember { mutableStateOf(AppGraph.repo.logs()) }
-    var keys by remember { mutableStateOf(AppGraph.repo.keys()) }
-    var connected by remember { mutableStateOf(STORES.associate { it.id to AppGraph.vault.hasSession(it.id) }) }
+    var offers by remember {
+        mutableStateOf(
+            if (isPreview) listOf(
+                FreeOffer(id = "1", title = "Grand Theft Auto V", store = "epic", url = "https://epicgames.com", free = true, imageUrl = "", expiresAt = "2024-12-31", worthUsd = 29.99),
+                FreeOffer(id = "2", title = "Death Stranding", store = "epic", url = "https://epicgames.com", free = true, imageUrl = "", expiresAt = "2024-12-31", worthUsd = 39.99)
+            ) else AppGraph.repo.offers().filter { it.free }
+        )
+    }
+    var sales by remember { mutableStateOf(if (isPreview) emptyList() else AppGraph.repo.sales()) }
+    var pending by remember { mutableStateOf(if (isPreview) emptyList() else AppGraph.repo.pending()) }
+    var logs by remember { mutableStateOf(if (isPreview) emptyList() else AppGraph.repo.logs()) }
+    var keys by remember { mutableStateOf(if (isPreview) emptyList() else AppGraph.repo.keys()) }
+    var connected by remember { mutableStateOf(if (isPreview) mapOf("epic" to true, "steam" to false) else STORES.associate { it.id to AppGraph.vault.hasSession(it.id) }) }
     var login by remember { mutableStateOf<StoreDef?>(null) }
-    var interval by remember { mutableLongStateOf(AppGraph.repo.checkIntervalHours()) }
-
-    val notifyPermission = rememberLauncherForActivityResult(
-        ActivityResultContracts.RequestPermission()
-    ) { }
+    var interval by remember { mutableLongStateOf(if (isPreview) 12L else AppGraph.repo.checkIntervalHours()) }
 
     fun refresh() {
+        if (isPreview) return
         offers = AppGraph.repo.offers().filter { it.free }
         sales = AppGraph.repo.sales()
         AppGraph.repo.reconcileClaims(offers + sales)
@@ -116,15 +124,27 @@ fun MainScreen() {
         connected = STORES.associate { it.id to AppGraph.vault.hasSession(it.id) }
     }
 
-    LaunchedEffect(Unit) {
-        AppGraph.repo.keepOfficialOnly()
-        AppGraph.repo.reconcileClaims(AppGraph.repo.offers() + AppGraph.repo.sales())
+    val escalationLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) {
         refresh()
-        if (Build.VERSION.SDK_INT >= 33 &&
-            (ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS)
-            != PackageManager.PERMISSION_GRANTED)
-        ) {
-            notifyPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+    }
+
+    val notifyPermission = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { }
+
+    LaunchedEffect(Unit) {
+        if (!isPreview) {
+            AppGraph.repo.keepOfficialOnly()
+            AppGraph.repo.reconcileClaims(AppGraph.repo.offers() + AppGraph.repo.sales())
+            refresh()
+            if (Build.VERSION.SDK_INT >= 33 &&
+                (ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS)
+                != PackageManager.PERMISSION_GRANTED)
+            ) {
+                notifyPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+            }
         }
     }
 
@@ -145,9 +165,11 @@ fun MainScreen() {
                     onDiscover = {
                         scope.launch {
                             busy = true
-                            status = "Looking for free games only"
+                            status = "Querying stores for free games..."
                             try {
-                                val found = AppGraph.engine.discoverOnly()
+                                val found = AppGraph.engine.discoverOnly { step ->
+                                    status = step
+                                }
                                 refresh()
                                 val storesFound = found.groupBy { ClaimNotifier.storeLabel(it.store) }
                                     .entries.joinToString(", ") { "${it.value.size} ${it.key}" }
@@ -164,16 +186,20 @@ fun MainScreen() {
                     onSearchSales = {
                         scope.launch {
                             busy = true
-                            status = "Searching Steam, SteamDB, and GOG sales"
+                            status = "Querying Steam and GOG sales..."
                             try {
                                 val fromDb = try {
+                                    status = "Querying SteamDB sales..."
                                     SteamDbScraper(context).scrape()
                                 } catch (_: Exception) {
                                     emptyList()
                                 }
-                                val found = AppGraph.engine.searchSales(fromDb)
+                                status = "Processing store deals..."
+                                val found = AppGraph.engine.searchSales(fromDb) { step ->
+                                    status = step
+                                }
                                 refresh()
-                                status = "${found.size} paid sales. Claim now ignores these."
+                                status = "${found.size} paid sales found."
                             } catch (e: Exception) {
                                 status = e.message ?: "Sale search failed"
                             } finally {
@@ -184,9 +210,11 @@ fun MainScreen() {
                     onClaim = {
                         scope.launch {
                             busy = true
-                            status = "Claiming free games"
+                            status = "Claiming free games..."
                             try {
-                                val summary = AppGraph.engine.run(context)
+                                val summary = AppGraph.engine.run(context) { step ->
+                                    status = step
+                                }
                                 val actions = AppGraph.repo.pending()
                                 refresh()
                                 val next = actions.firstOrNull()
@@ -197,7 +225,7 @@ fun MainScreen() {
                                     else -> "Claiming ${actions.size} free game(s)."
                                 }
                                 if (next != null && (AppGraph.vault.hasSession(next.store) || next.store in setOf("steam", "prime"))) {
-                                    context.startActivity(
+                                    escalationLauncher.launch(
                                         Intent(context, EscalationActivity::class.java).apply {
                                             putExtra(EscalationActivity.EXTRA_STORE, next.store)
                                             putExtra(EscalationActivity.EXTRA_URL, next.url)
@@ -219,7 +247,7 @@ fun MainScreen() {
                         }
                     },
                     onOpen = { action ->
-                        context.startActivity(
+                        escalationLauncher.launch(
                             Intent(context, EscalationActivity::class.java).apply {
                                 putExtra(EscalationActivity.EXTRA_STORE, action.store)
                                 putExtra(EscalationActivity.EXTRA_URL, action.url)
@@ -252,7 +280,7 @@ fun MainScreen() {
                         if (entry.outcome == "NEEDS_LOGIN" || url.isNullOrBlank()) {
                             login = STORES.find { it.id == entry.store }
                         } else {
-                            context.startActivity(
+                            escalationLauncher.launch(
                                 Intent(context, EscalationActivity::class.java).apply {
                                     putExtra(EscalationActivity.EXTRA_STORE, entry.store)
                                     putExtra(EscalationActivity.EXTRA_URL, url)
@@ -279,7 +307,7 @@ fun MainScreen() {
                         status = "Code copied"
                     },
                     onOpenUrl = { store, url ->
-                        context.startActivity(
+                        escalationLauncher.launch(
                             Intent(context, EscalationActivity::class.java).apply {
                                 putExtra(EscalationActivity.EXTRA_STORE, store)
                                 putExtra(EscalationActivity.EXTRA_URL, url)
@@ -347,26 +375,43 @@ private fun OffersTab(
     onClaim: () -> Unit,
     onOpen: (PendingAction) -> Unit
 ) {
+    val isInspectionMode = LocalInspectionMode.current
     var query by remember { mutableStateOf("") }
     var storeFilter by remember { mutableStateOf("all") }
     fun matches(offer: FreeOffer) =
         (storeFilter == "all" || offer.store == storeFilter) &&
             (query.isBlank() || offer.title.contains(query, true))
     val free = offers.filter(::matches)
-    val deals = sales.filter(::matches)
-    fun isOwned(offer: FreeOffer) = AppGraph.repo.alreadyClaimed(offer.id, offer.title, offer.store, offer.url)
-    val featured = free.firstOrNull { offer ->
-        !isOwned(offer) && (AppGraph.vault.hasSession(offer.store) || offer.store == "steam")
-    }
+    val minSalesPct = if (isInspectionMode) 0 else AppGraph.repo.salesMinDiscountPercent()
+    val deals = sales.filter(::matches).filter { (it.discountPercent ?: 0) >= minSalesPct || it.free }
+    fun isOwned(offer: FreeOffer) = !isInspectionMode && AppGraph.repo.alreadyClaimed(offer.id, offer.title, offer.store, offer.url)
+
     LazyColumn(Modifier.fillMaxSize().padding(horizontal = 16.dp), contentPadding = PaddingValues(bottom = 24.dp)) {
         item {
             Spacer(Modifier.height(8.dp))
-            HeroHeader(status, busy, onDiscover, onClaim)
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(24.dp))
+                    .background(Brush.linearGradient(listOf(Color(0xFF1E1B4B), Color(0xFF4338CA), Color(0xFF0F172A))))
+                    .padding(16.dp)
+            ) {
+                Text("Local Vault  ·  Sessions stay on this phone", color = Mint, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                Spacer(Modifier.height(6.dp))
+                Text("Free Games & Sales", color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Black)
+                Text(status, color = Color(0xFF67E8F9), fontSize = 12.sp)
+                Spacer(Modifier.height(14.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    GradientButton("Find free", listOf(Color(0xFF7C3AED), Color(0xFF4F46E5)), Modifier.weight(1f), !busy, onDiscover)
+                    GradientButton("Search sales", listOf(Color(0xFF2563EB), Color(0xFF0D9488)), Modifier.weight(1f), !busy, onSearchSales)
+                    GradientButton("Claim now", listOf(Mint, Color(0xFF22D3EE)), Modifier.weight(1f), !busy, onClaim, Color(0xFF042F2E))
+                }
+            }
             Spacer(Modifier.height(12.dp))
             OutlinedTextField(
                 value = query,
                 onValueChange = { query = it },
-                placeholder = { Text("Search stores for sales") },
+                placeholder = { Text("Search games...") },
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(18.dp),
@@ -396,112 +441,34 @@ private fun OffersTab(
                 }
             }
         }
-        if (featured != null) {
-            item {
-                SectionTitle("Free", trailing = featured.expiresAt?.take(10))
-                Column(
-                    Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(24.dp))
-                        .background(Brush.linearGradient(listOf(Color(0xFF34D399), Color(0xFF22D3EE), Color(0xFF6366F1))))
-                        .padding(1.5.dp)
-                ) {
-                    Column(
-                        Modifier
-                            .clip(RoundedCornerShape(22.dp))
-                            .background(Color(0xFF10182A))
-                            .clickable { onOpen(PendingAction(featured.store, featured.title, featured.url, featured.id)) }
-                            .padding(12.dp)
-                    ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            GameArt(featured.imageUrl, featured.title, Modifier.size(72.dp))
-                            Spacer(Modifier.width(12.dp))
-                            Column(Modifier.weight(1f)) {
-                                StoreChip(featured.store)
-                                Text(featured.title, color = Color.White, fontWeight = FontWeight.Black, fontSize = 18.sp)
-                                Text(
-                                    listOfNotNull(if (featured.store == "prime") "Included with Prime" else "Free", ClaimNotifier.storeLabel(featured.store)).joinToString(" · "),
-                                    color = Muted,
-                                    fontSize = 12.sp
-                                )
-                            }
-                        }
-                        Spacer(Modifier.height(10.dp))
-                        Row(horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Text(
-                                    "-100%",
-                                    color = Color(0xFF042F2E),
-                                    fontWeight = FontWeight.Black,
-                                    fontSize = 11.sp,
-                                    modifier = Modifier.clip(RoundedCornerShape(6.dp)).background(Color(0xFF34D399)).padding(horizontal = 6.dp, vertical = 3.dp)
-                                )
-                                if (featured.worthUsd != null && featured.worthUsd > 0.0) {
-                                    Text(
-                                        "$" + "%.2f".format(featured.worthUsd),
-                                        color = Muted,
-                                        fontSize = 12.sp,
-                                        fontWeight = FontWeight.Medium,
-                                        textDecoration = TextDecoration.LineThrough
-                                    )
-                                }
-                                Text(
-                                    if (featured.store == "prime") "PRIME" else "FREE",
-                                    color = Color(0xFF34D399),
-                                    fontWeight = FontWeight.Black,
-                                    fontSize = 13.sp
-                                )
-                            }
-                            val owned = isOwned(featured)
-                            Text(
-                                if (owned) "In library" else "Claim",
-                                color = Color(0xFF042F2E),
-                                fontWeight = FontWeight.Bold,
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(14.dp))
-                                    .background(Brush.horizontalGradient(listOf(Color(0xFF34D399), Color(0xFF22D3EE))))
-                                    .clickable { onOpen(PendingAction(featured.store, featured.title, featured.url, featured.id)) }
-                                    .padding(horizontal = 16.dp, vertical = 8.dp)
-                            )
-                        }
-                    }
-                }
-            }
-        } else {
-            item {
-                SectionTitle("Free")
-                Text("No free games yet. Find free checks Epic, Steam, GOG, and Prime Gaming.", color = Muted, fontSize = 13.sp)
-            }
+
+        // Free section (All free games under "Free")
+        item {
+            SectionTitle("Free", badge = free.size.toString())
         }
-        if (free.size > 1) {
-            item {
-                SectionTitle(
-                    if (storeFilter == "all") "More free games" else "More ${ClaimNotifier.storeLabel(storeFilter)} games",
-                    badge = (free.size - 1).toString()
-                )
-            }
-            itemsIndexed(free.drop(1), key = { _, offer -> "free-${offer.store}-${offer.id}" }) { _, offer ->
+        if (free.isNotEmpty()) {
+            itemsIndexed(free, key = { _, offer -> "free-${offer.store}-${offer.id}" }) { _, offer ->
                 SaleRow(offer, isOwned(offer)) {
                     onOpen(PendingAction(offer.store, offer.title, offer.url, offer.id))
                 }
             }
+        } else {
+            item {
+                Text("No free games yet. Tap 'Find free' to check official stores.", color = Muted, fontSize = 13.sp)
+            }
         }
+
+        // Sales section
         if (deals.isNotEmpty()) {
-            item { SectionTitle("Sales and Epic giveaways", badge = deals.size.toString(), trailing = "Live Deals") }
+            item {
+                Spacer(Modifier.height(8.dp))
+                SectionTitle("Sales", badge = deals.size.toString(), trailing = "Live Deals")
+            }
             itemsIndexed(deals, key = { index, offer -> "sale-$index-${offer.id}" }) { _, offer ->
                 SaleRow(offer, isOwned(offer)) {
                     onOpen(PendingAction(offer.store, offer.title, offer.url, offer.id))
                 }
             }
-        }
-        item {
-            Spacer(Modifier.height(8.dp))
-            Text(
-                "Search",
-                color = Color(0xFF22D3EE),
-                fontWeight = FontWeight.Bold,
-                modifier = Modifier.clickable(enabled = !busy) { onSearchSales() }.padding(vertical = 8.dp)
-            )
         }
     }
 }
@@ -588,46 +555,129 @@ private fun StoresTab(
 
 @Composable
 private fun SettingsTab(busy: Boolean, onUpdate: () -> Unit, onCopyLog: () -> Unit) {
+    val isInspectionMode = LocalInspectionMode.current
     val context = LocalContext.current
-    var autoClaim by remember { mutableStateOf(AppGraph.repo.autoClaimEnabled()) }
-    var priceAlerts by remember { mutableStateOf(AppGraph.repo.priceAlertsEnabled()) }
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)) {
-        Spacer(Modifier.height(12.dp))
-        Column(
-            Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(24.dp))
-                .background(Brush.linearGradient(listOf(Color(0xFF0F172A), Color(0xFF1E3A8A))))
-                .padding(16.dp)
-        ) {
-            Text("App Settings", color = Color.White, fontWeight = FontWeight.Black, fontSize = 26.sp)
-            Text("Customize notifications, auto-claiming and privacy", color = Muted, fontSize = 13.sp)
-        }
-        Spacer(Modifier.height(10.dp))
-        SettingRow("Auto-claim Epic Giveaways", "Automatically claim 100% off games every Thursday", autoClaim) {
-            autoClaim = it
-            AppGraph.repo.setAutoClaimEnabled(it)
-        }
-        SettingRow("Price Drop Alerts", "Notify when free giveaways and major store deals go live", priceAlerts) {
-            priceAlerts = it
-            AppGraph.repo.setPriceAlertsEnabled(it)
-        }
-        Row(
-            Modifier.fillMaxWidth().padding(vertical = 5.dp).clip(RoundedCornerShape(18.dp)).background(CardInk).padding(14.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Column(Modifier.weight(1f)) {
-                Text("On-Device Session Lock", color = Color.White, fontWeight = FontWeight.Bold)
-                Text("Keep all store cookies encrypted locally", color = Muted, fontSize = 12.sp)
+    var autoClaim by remember { mutableStateOf(!isInspectionMode && AppGraph.repo.autoClaimEnabled()) }
+    var priceAlerts by remember { mutableStateOf(!isInspectionMode && AppGraph.repo.priceAlertsEnabled()) }
+    var notifyFreeTap by remember { mutableStateOf(!isInspectionMode && AppGraph.repo.notifyFreeTapEnabled()) }
+    var filterPrimeLinked by remember { mutableStateOf(!isInspectionMode && AppGraph.repo.filterPrimeLinkedEnabled()) }
+    var salesMinDiscount by remember { mutableStateOf(if (isInspectionMode) 0 else AppGraph.repo.salesMinDiscountPercent()) }
+    var notifySalesDiscount by remember { mutableStateOf(if (isInspectionMode) 50 else AppGraph.repo.notifySalesMinDiscountPercent()) }
+    var enabledStores by remember { mutableStateOf(if (isInspectionMode) setOf("epic", "steam", "gog", "prime") else AppGraph.repo.enabledStores()) }
+
+    LazyColumn(Modifier.fillMaxSize().padding(horizontal = 16.dp), contentPadding = PaddingValues(bottom = 24.dp)) {
+        item {
+            Spacer(Modifier.height(12.dp))
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(24.dp))
+                    .background(Brush.linearGradient(listOf(Color(0xFF0F172A), Color(0xFF1E3A8A))))
+                    .padding(16.dp)
+            ) {
+                Text("App Settings", color = Color.White, fontWeight = FontWeight.Black, fontSize = 26.sp)
+                Text("Customize stores, filters, notifications, and auto-claiming", color = Muted, fontSize = 13.sp)
             }
-            Text("Active", color = Color.White, fontWeight = FontWeight.Bold, modifier = Modifier.clip(RoundedCornerShape(14.dp)).background(Color(0xFF4C1D95)).padding(horizontal = 12.dp, vertical = 6.dp))
+            Spacer(Modifier.height(10.dp))
         }
-        Spacer(Modifier.height(16.dp))
-        Text("Installed ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})", color = Muted, fontSize = 12.sp)
-        Button(onClick = onUpdate, enabled = !busy, modifier = Modifier.fillMaxWidth()) { Text("Update from GitHub") }
-        Text("Error log", color = Color.White, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 12.dp))
-        Text(ClaimReport.read(context), color = Muted, fontSize = 11.sp)
-        Button(onClick = onCopyLog, modifier = Modifier.padding(vertical = 8.dp)) { Text("Copy error log") }
+
+        item {
+            Text("Active Game Stores", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 16.sp, modifier = Modifier.padding(vertical = 4.dp))
+            Text("Select stores to show in lists and query when finding games", color = Muted, fontSize = 12.sp)
+            Spacer(Modifier.height(6.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                listOf("epic" to "Epic", "steam" to "Steam", "gog" to "GOG", "prime" to "Prime").forEach { (id, label) ->
+                    val on = id in enabledStores
+                    Text(
+                        label,
+                        color = if (on) Color.White else Muted,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 12.sp,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(50))
+                            .background(if (on) Color(0xFF7C3AED) else CardInk)
+                            .clickable {
+                                val updated = if (on) enabledStores - id else enabledStores + id
+                                if (updated.isNotEmpty()) {
+                                    enabledStores = updated
+                                    AppGraph.repo.setEnabledStores(updated)
+                                }
+                            }
+                            .padding(horizontal = 14.dp, vertical = 8.dp)
+                    )
+                }
+            }
+            Spacer(Modifier.height(14.dp))
+        }
+
+        item {
+            SettingRow("Auto-claim Epic Giveaways", "Automatically claim 100% off games every Thursday", autoClaim) {
+                autoClaim = it
+                AppGraph.repo.setAutoClaimEnabled(it)
+            }
+            SettingRow("Price Drop Alerts", "Notify when free giveaways and major store deals go live", priceAlerts) {
+                priceAlerts = it
+                AppGraph.repo.setPriceAlertsEnabled(it)
+            }
+            SettingRow("Notify Free Games Needing Tap", "Notify when free games require you to complete a manual tap/claim", notifyFreeTap) {
+                notifyFreeTap = it
+                AppGraph.repo.setNotifyFreeTapEnabled(it)
+            }
+            SettingRow("Filter Prime Linked Accounts", "Hide Prime games requiring linked Epic/Steam accounts if unlinked", filterPrimeLinked) {
+                filterPrimeLinked = it
+                AppGraph.repo.setFilterPrimeLinkedEnabled(it)
+            }
+            Spacer(Modifier.height(10.dp))
+            Text("Sales Visible Minimum Discount", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+            Spacer(Modifier.height(6.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf(0, 25, 50, 75, 90).forEach { pct ->
+                    val on = salesMinDiscount == pct
+                    Text(
+                        if (pct == 0) "Any" else "$pct%+",
+                        color = if (on) Color.White else Muted,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 12.sp,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(50))
+                            .background(if (on) Color(0xFF2563EB) else CardInk)
+                            .clickable {
+                                salesMinDiscount = pct
+                                AppGraph.repo.setSalesMinDiscountPercent(pct)
+                            }
+                            .padding(horizontal = 12.dp, vertical = 6.dp)
+                    )
+                }
+            }
+            Spacer(Modifier.height(10.dp))
+            Text("Sales Notification Minimum Discount", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+            Spacer(Modifier.height(6.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf(0, 25, 50, 75, 90).forEach { pct ->
+                    val on = notifySalesDiscount == pct
+                    Text(
+                        if (pct == 0) "Any" else "$pct%+",
+                        color = if (on) Color.White else Muted,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 12.sp,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(50))
+                            .background(if (on) Color(0xFF0D9488) else CardInk)
+                            .clickable {
+                                notifySalesDiscount = pct
+                                AppGraph.repo.setNotifySalesMinDiscountPercent(pct)
+                            }
+                            .padding(horizontal = 12.dp, vertical = 6.dp)
+                    )
+                }
+            }
+            Spacer(Modifier.height(16.dp))
+            Text("Installed ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})", color = Muted, fontSize = 12.sp)
+            Button(onClick = onUpdate, enabled = !busy, modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)) { Text("Update from GitHub") }
+            Text("Error log", color = Color.White, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 8.dp))
+            Text(ClaimReport.read(context), color = Muted, fontSize = 11.sp)
+            Button(onClick = onCopyLog, modifier = Modifier.padding(vertical = 8.dp)) { Text("Copy error log") }
+        }
     }
 }
 
@@ -989,5 +1039,13 @@ private fun KeysTab(
                 }
             }
         }
+    }
+}
+
+@Preview(showBackground = true)
+@Composable
+private fun MainScreenPreview() {
+    FreeGamesClaimerTheme {
+        MainScreen()
     }
 }

@@ -317,6 +317,48 @@ class AppRepository(context: Context) {
         write("prefs.txt", hours.coerceIn(1L, 24L).toString())
     }
 
+    fun salesMinDiscountPercent(): Int = synchronized(lock) {
+        read("sales_min_discount.txt")?.toIntOrNull() ?: 0
+    }
+
+    fun setSalesMinDiscountPercent(pct: Int) = synchronized(lock) {
+        write("sales_min_discount.txt", pct.toString())
+    }
+
+    fun notifySalesMinDiscountPercent(): Int = synchronized(lock) {
+        read("notify_sales_discount.txt")?.toIntOrNull() ?: 50
+    }
+
+    fun setNotifySalesMinDiscountPercent(pct: Int) = synchronized(lock) {
+        write("notify_sales_discount.txt", pct.toString())
+    }
+
+    fun notifyFreeTapEnabled(): Boolean = synchronized(lock) {
+        read("notify_free_tap.txt")?.toBooleanStrictOrNull() ?: true
+    }
+
+    fun setNotifyFreeTapEnabled(enabled: Boolean) = synchronized(lock) {
+        write("notify_free_tap.txt", enabled.toString())
+    }
+
+    fun filterPrimeLinkedEnabled(): Boolean = synchronized(lock) {
+        read("filter_prime_linked.txt")?.toBooleanStrictOrNull() ?: false
+    }
+
+    fun setFilterPrimeLinkedEnabled(enabled: Boolean) = synchronized(lock) {
+        write("filter_prime_linked.txt", enabled.toString())
+    }
+
+    fun enabledStores(): Set<String> = synchronized(lock) {
+        val text = read("enabled_stores.txt")
+        if (text == null) setOf("epic", "steam", "gog", "prime")
+        else text.split(",").filter { it.isNotBlank() }.toSet()
+    }
+
+    fun setEnabledStores(stores: Set<String>) = synchronized(lock) {
+        write("enabled_stores.txt", stores.joinToString(","))
+    }
+
     fun noteSteamActivation(now: Long = System.currentTimeMillis()) = synchronized(lock) {
         val recent = steamActivations().filter { now - it < 90 * 60 * 1000L }.toMutableList()
         recent.add(now)

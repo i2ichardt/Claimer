@@ -19,8 +19,9 @@ class ClaimWorker(
                 AppGraph.engine.discoverOnly()
             }
             if (AppGraph.repo.priceAlertsEnabled()) {
+                val minPct = AppGraph.repo.notifySalesMinDiscountPercent()
                 val sales = AppGraph.engine.searchSales()
-                val notable = sales.filter { (it.discountPercent ?: 0) >= 70 || it.free }
+                val notable = sales.filter { (it.discountPercent ?: 0) >= minPct || it.free }
                 if (notable.isNotEmpty()) {
                     ClaimNotifier.postPriceAlert(applicationContext, notable.size, notable.first().title)
                 }

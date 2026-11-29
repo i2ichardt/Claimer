@@ -15,12 +15,39 @@ import java.net.URL
  * and are never claimed.
  */
 class DiscoveryServiceImpl : DiscoveryService {
-    override suspend fun discoverOffers(): List<FreeOffer> = withContext(Dispatchers.IO) {
+    override suspend fun discoverOffers(): List<FreeOffer> = discoverOffers {}
+
+    suspend fun discoverOffers(onProgress: (String) -> Unit): List<FreeOffer> = withContext(Dispatchers.IO) {
+        val enabled = try { com.example.freegamesclaimer.AppGraph.repo.enabledStores() } catch (_: Exception) { setOf("epic", "steam", "gog", "prime") }
+        val filterPrime = try { com.example.freegamesclaimer.AppGraph.repo.filterPrimeLinkedEnabled() } catch (_: Exception) { false }
+        val hasEpicOrSteam = try { com.example.freegamesclaimer.AppGraph.vault.hasSession("epic") || com.example.freegamesclaimer.AppGraph.vault.hasSession("steam") } catch (_: Exception) { false }
+
         val offers = mutableListOf<FreeOffer>()
-        offers += fetchEpicPromotions()
-        offers += fetchSteamFree()
-        offers += fetchGogFree()
-        offers += fetchPrimeOffers()
+        if ("epic" in enabled) {
+            onProgress("Querying Epic Games Store for free offers...")
+            offers += fetchEpicPromotions()
+        }
+        if ("steam" in enabled) {
+            onProgress("Querying Steam for free offers...")
+            offers += fetchSteamFree()
+        }
+        if ("gog" in enabled) {
+            onProgress("Querying GOG for free offers...")
+            offers += fetchGogFree()
+        }
+        if ("prime" in enabled) {
+            onProgress("Querying Prime Gaming...")
+            val primeOffers = fetchPrimeOffers()
+            offers += if (filterPrime && !hasEpicOrSteam) {
+                primeOffers.filter { offer ->
+                    val t = offer.title.lowercase()
+                    !t.contains("epic") && !t.contains("steam") && !t.contains("ea") && !t.contains("ubisoft")
+                }
+            } else {
+                primeOffers
+            }
+        }
+        onProgress("Checking community giveaway feeds...")
         offers += fetchGamerPowerOffers()
         offers
             .filter { offer ->
@@ -34,10 +61,19 @@ class DiscoveryServiceImpl : DiscoveryService {
             .distinctBy { "${it.store}:${it.id}" }
     }
 
-    suspend fun searchSales(): List<FreeOffer> = withContext(Dispatchers.IO) {
+    suspend fun searchSales(): List<FreeOffer> = searchSales {}
+
+    suspend fun searchSales(onProgress: (String) -> Unit): List<FreeOffer> = withContext(Dispatchers.IO) {
+        val enabled = try { com.example.freegamesclaimer.AppGraph.repo.enabledStores() } catch (_: Exception) { setOf("epic", "steam", "gog", "prime") }
         val sales = mutableListOf<FreeOffer>()
-        sales += fetchSteamSpecials()
-        sales += fetchGogDeals()
+        if ("steam" in enabled) {
+            onProgress("Querying Steam specials...")
+            sales += fetchSteamSpecials()
+        }
+        if ("gog" in enabled) {
+            onProgress("Querying GOG deals...")
+            sales += fetchGogDeals()
+        }
         sales
             .filter { !it.free }
             .distinctBy { "${it.store}:${it.title.lowercase()}" }

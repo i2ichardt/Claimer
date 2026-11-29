@@ -16,16 +16,15 @@ jobs:
       - name: Publish GitHub release
         uses: softprops/action-gh-release@v2
         with:
-          files: dist/claimer-0.1.12-release.apk
-          tag_name: v0.1.12
-          name: Claimer 0.1.12
+          files: dist/claimer-0.1.13-release.apk
+          tag_name: v0.1.13
+          name: Claimer 0.1.13
           body: |
-            Sideload build of Free Games Claimer 0.1.12.
-            - **Automated GOG Claiming**: Supports automated claiming for both GOG giveaways and GOG games on sale for $0.00.
-            - **Logged-in Account Filtering**: "Claim now" and automated background workers only attempt claims for stores where accounts are actively linked.
-            - **Smart Hero Card**: Highlighted featured game dynamically shows unclaimed free games for stores you are logged into.
-            - **Transient Notifications**: Tapping "Find free" displays an on-screen notification toast confirming catalog updates.
-            - **Precise Activity Logging**: Claim activity correctly logs "Needs a tap" only when automated claims fail or require browser confirmation.
+            Sideload build of Free Games Claimer 0.1.13.
+            - **UI Refinements**: Removed hero header, added consolidated "Free" games section, added "Sales" section with user-configurable discount filter.
+            - **Enhanced Settings**: Added options for sales notification discount thresholds, free game tap notifications, Prime linked account filtering, and active game store selectors.
+            - **Live Progress & UX**: Added step-by-step discovery progress status and fixed-width price boxes.
+            - **Immediate Claim Sync**: Claim button status updates instantly upon returning from browser store claims.
           draft: false
           prerelease: false
           fail_on_unmatched_files: true

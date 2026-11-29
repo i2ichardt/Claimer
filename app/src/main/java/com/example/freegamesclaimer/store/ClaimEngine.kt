@@ -32,8 +32,8 @@ class ClaimEngine(
 ) {
     private val runMutex = Mutex()
 
-    suspend fun discoverOnly(): List<FreeOffer> {
-        val offers = discovery.discoverOffers().filter { it.free && isOfficialStoreUrl(it.url) }
+    suspend fun discoverOnly(onProgress: (String) -> Unit = {}): List<FreeOffer> {
+        val offers = discovery.discoverOffers(onProgress).filter { it.free && isOfficialStoreUrl(it.url) }
             .distinctBy { "${it.store}:${it.id}" }
         repo.saveOffers(offers)
         // A catalog refresh must not discard actions the user has not completed.
@@ -43,8 +43,8 @@ class ClaimEngine(
         return offers
     }
 
-    suspend fun searchSales(steamDb: List<FreeOffer> = emptyList()): List<FreeOffer> {
-        val sales = (discovery.searchSales() + steamDb).filter { !it.free }
+    suspend fun searchSales(steamDb: List<FreeOffer> = emptyList(), onProgress: (String) -> Unit = {}): List<FreeOffer> {
+        val sales = (discovery.searchSales(onProgress) + steamDb).filter { !it.free }
         val freeFromSales = steamDb.filter { offer ->
             offer.free && isOfficialStoreUrl(offer.url) &&
                 verifySteamAppFree(offer.url.substringAfter("/app/", "").substringBefore("/"))
@@ -57,8 +57,8 @@ class ClaimEngine(
         return sales
     }
 
-    suspend fun run(context: Context): ClaimRunSummary = runMutex.withLock {
-        val offers = discoverOnly()
+    suspend fun run(context: Context, onProgress: (String) -> Unit = {}): ClaimRunSummary = runMutex.withLock {
+        val offers = discoverOnly(onProgress)
         var claimed = 0
         var escalated = 0
         var skipped = 0
@@ -109,7 +109,7 @@ class ClaimEngine(
 
         val pending = escalations.distinctBy { "${it.store}:${it.offerId.ifBlank { it.url }}" }
         repo.savePending(pending)
-        if (pending.isNotEmpty()) ClaimNotifier.postNeedsYou(context, pending.size)
+        if (pending.isNotEmpty() && repo.notifyFreeTapEnabled()) ClaimNotifier.postNeedsYou(context, pending.size)
         ClaimRunSummary(offers.size, claimed, escalated, skipped, pending.firstOrNull())
     }
 

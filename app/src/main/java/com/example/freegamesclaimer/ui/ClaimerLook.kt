@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
@@ -31,6 +32,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.tooling.preview.Preview
+import com.example.freegamesclaimer.ui.theme.FreeGamesClaimerTheme
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import com.example.freegamesclaimer.data.FreeOffer
@@ -141,7 +144,7 @@ internal fun HeroHeader(status: String, busy: Boolean, onFind: () -> Unit, onCla
 }
 
 @Composable
-private fun GradientButton(
+internal fun GradientButton(
     label: String,
     colors: List<Color>,
     modifier: Modifier,
@@ -277,7 +280,10 @@ internal fun SaleRow(offer: FreeOffer, owned: Boolean, onClick: () -> Unit) {
                             .padding(horizontal = 5.dp, vertical = 2.dp)
                     )
                 }
-                Column(horizontalAlignment = Alignment.End) {
+                Column(
+                    horizontalAlignment = Alignment.End,
+                    modifier = Modifier.widthIn(min = 92.dp)
+                ) {
                     if (showNormal) {
                         Text(
                             "$" + "%.2f".format(normal),
@@ -318,5 +324,13 @@ internal fun SectionTitle(title: String, badge: String? = null, trailing: String
         }
         Spacer(Modifier.weight(1f))
         if (trailing != null) Text(trailing, color = Color(0xFF22D3EE), fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+    }
+}
+
+@Preview(showBackground = true)
+@Composable
+private fun ClaimerNavPreview() {
+    FreeGamesClaimerTheme {
+        ClaimerNav(selected = 0, onSelect = {})
     }
 }
