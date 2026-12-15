@@ -165,6 +165,20 @@ class EscalationActivity : ComponentActivity() {
                             modifier = Modifier
                                 .clip(RoundedCornerShape(20.dp))
                                 .background(Color(0xDD0F172A))
+                                .border(1.dp, Color(0x44EF4444), RoundedCornerShape(20.dp))
+                                .clickable { markCurrentIneligible() }
+                                .padding(horizontal = 10.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Text("🚫", fontSize = 11.sp)
+                            Text("Not Eligible", color = Color(0xFFFCA5A5), fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                        }
+
+                        Row(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(20.dp))
+                                .background(Color(0xDD0F172A))
                                 .border(1.dp, Color(0x4464748B), RoundedCornerShape(20.dp))
                             .clickable {
                                 saveCookies(stores.getOrElse(queueIndex) { storeId }, urls.getOrElse(queueIndex) { "" })
@@ -303,6 +317,18 @@ class EscalationActivity : ComponentActivity() {
         )
         AppGraph.repo.removePending(offerId)
         status = "$title marked as claimed."
+        advance()
+    }
+
+    private fun markCurrentIneligible() {
+        if (queueIndex >= urls.size) return
+        val url = urls[queueIndex]
+        val title = titles.getOrElse(queueIndex) { "Free game" }
+        val store = stores.getOrElse(queueIndex) { "epic" }
+        val offerId = offerIds.getOrElse(queueIndex) { "" }
+        AppGraph.repo.markIneligible(offerId.ifBlank { url }, title, store, url)
+        AppGraph.repo.removePending(offerId)
+        status = "$title marked as Not Eligible."
         advance()
     }
 

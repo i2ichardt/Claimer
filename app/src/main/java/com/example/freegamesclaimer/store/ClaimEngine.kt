@@ -37,7 +37,7 @@ class ClaimEngine(
             .distinctBy { "${it.store}:${it.id}" }
         repo.saveOffers(offers)
         // A catalog refresh must not discard actions the user has not completed.
-        val giveaways = offers.filter { it.store == "epic" && (it.worthUsd ?: 0.0) > 0.0 }
+        val giveaways = offers.filter { it.store == "epic" && it.free }
         val paid = repo.sales().filter { !it.free }
         repo.saveSales((giveaways + paid).distinctBy { it.url })
         return offers
@@ -52,7 +52,7 @@ class ClaimEngine(
         if (freeFromSales.isNotEmpty()) {
             repo.saveOffers((repo.offers() + freeFromSales).distinctBy { "${it.store}:${it.id}" })
         }
-        val giveaways = repo.offers().filter { it.store == "epic" && it.free && (it.worthUsd ?: 0.0) > 0.0 }
+        val giveaways = repo.offers().filter { it.store == "epic" && it.free }
         repo.saveSales((giveaways + sales).distinctBy { it.url })
         return sales
     }

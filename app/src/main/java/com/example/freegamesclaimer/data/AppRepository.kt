@@ -98,7 +98,40 @@ class AppRepository(context: Context) {
     }
 
     fun alreadyClaimed(offerId: String, title: String = "", store: String = "", url: String = ""): Boolean =
-        logs().any { it.outcome == "CLAIMED" && sameGame(it, offerId, title, url, store) }
+        logs().any { (it.outcome == "CLAIMED" || it.outcome == "INELIGIBLE" || it.outcome == "NOT_ELIGIBLE") && sameGame(it, offerId, title, url, store) }
+
+    fun markIneligible(offerId: String, title: String = "", store: String = "", url: String = "") = synchronized(lock) {
+        val entry = ClaimLogEntry(
+            id = 0L,
+            offerId = offerId,
+            title = title,
+            store = store,
+            timestamp = System.currentTimeMillis(),
+            outcome = "INELIGIBLE",
+            detail = "Marked as not eligible by user",
+            url = url
+        )
+        addLog(entry)
+        val current = ineligibleSet().toMutableSet()
+        val key = gameKey(url) ?: gameKey(offerId) ?: title.lowercase().trim()
+        if (key.isNotBlank()) {
+            current.add(key)
+            write("ineligible.txt", current.joinToString(","))
+        }
+    }
+
+    fun isIneligible(offerId: String, title: String = "", store: String = "", url: String = ""): Boolean = synchronized(lock) {
+        val key = gameKey(url) ?: gameKey(offerId) ?: title.lowercase().trim()
+        if (key.isBlank()) return false
+        val set = ineligibleSet()
+        if (set.contains(key)) return true
+        return logs().any { (it.outcome == "INELIGIBLE" || it.outcome == "NOT_ELIGIBLE") && sameGame(it, offerId, title, url, store) }
+    }
+
+    private fun ineligibleSet(): Set<String> {
+        val text = read("ineligible.txt") ?: return emptySet()
+        return text.split(",").filter { it.isNotBlank() }.toSet()
+    }
 
     fun reconcileClaims(offers: List<FreeOffer>) = synchronized(lock) {
         val named = logs().map { entry ->
@@ -347,6 +380,30 @@ class AppRepository(context: Context) {
 
     fun setFilterPrimeLinkedEnabled(enabled: Boolean) = synchronized(lock) {
         write("filter_prime_linked.txt", enabled.toString())
+    }
+
+    fun noEpicPrimeLinked(): Boolean = synchronized(lock) {
+        read("no_epic_prime.txt")?.toBooleanStrictOrNull() ?: false
+    }
+
+    fun setNoEpicPrimeLinked(enabled: Boolean) = synchronized(lock) {
+        write("no_epic_prime.txt", enabled.toString())
+    }
+
+    fun noSteamPrimeLinked(): Boolean = synchronized(lock) {
+        read("no_steam_prime.txt")?.toBooleanStrictOrNull() ?: false
+    }
+
+    fun setNoSteamPrimeLinked(enabled: Boolean) = synchronized(lock) {
+        write("no_steam_prime.txt", enabled.toString())
+    }
+
+    fun noGogPrimeLinked(): Boolean = synchronized(lock) {
+        read("no_gog_prime.txt")?.toBooleanStrictOrNull() ?: false
+    }
+
+    fun setNoGogPrimeLinked(enabled: Boolean) = synchronized(lock) {
+        write("no_gog_prime.txt", enabled.toString())
     }
 
     fun enabledStores(): Set<String> = synchronized(lock) {

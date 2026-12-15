@@ -10,13 +10,17 @@ fun isOfficialStoreUrl(url: String): Boolean {
     val host = hostOf(url)
     return when (host) {
         "store.epicgames.com" -> {
-            val slug = url.substringAfter("/en-US/p/", "")
-            slug.isNotBlank() && !slug.matches(Regex("[0-9a-f]{20,}.*"))
+            val path = url.substringAfter("store.epicgames.com", "").lowercase()
+            val slug = when {
+                path.contains("/p/") -> path.substringAfter("/p/").substringBefore("/").substringBefore("?")
+                path.contains("/bundles/") -> path.substringAfter("/bundles/").substringBefore("/").substringBefore("?")
+                else -> ""
+            }
+            slug.isNotBlank() && slug != "home" && slug != "[]" && !slug.matches(Regex("[0-9a-f]{20,}"))
         }
         "store.steampowered.com" -> Regex("/app/\\d+").containsMatchIn(url)
         "www.gog.com", "gog.com" -> url.contains("/game/")
-        "gaming.amazon.com" -> true
-        "luna.amazon.com" -> url.contains("/claims/")
+        "gaming.amazon.com", "luna.amazon.com" -> true
         else -> false
     }
 }
@@ -76,7 +80,8 @@ fun verifyGogFree(title: String): FreeOffer? {
         val price = product.optJSONObject("price") ?: continue
         val amount = price.optJSONObject("finalMoney")?.optString("amount")
             ?: price.optString("final")
-        if (!isZeroMoney(amount)) continue
+            ?: price.optJSONObject("finalMoney")?.optDouble("amount")?.toString()
+        if (!isZeroMoney(amount) && !price.optBoolean("isFree", false)) continue
         val slug = product.optString("slug")
         if (slug.isBlank()) continue
         return FreeOffer(

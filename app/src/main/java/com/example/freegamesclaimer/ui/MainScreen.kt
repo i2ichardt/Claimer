@@ -561,6 +561,9 @@ private fun SettingsTab(busy: Boolean, onUpdate: () -> Unit, onCopyLog: () -> Un
     var priceAlerts by remember { mutableStateOf(!isInspectionMode && AppGraph.repo.priceAlertsEnabled()) }
     var notifyFreeTap by remember { mutableStateOf(!isInspectionMode && AppGraph.repo.notifyFreeTapEnabled()) }
     var filterPrimeLinked by remember { mutableStateOf(!isInspectionMode && AppGraph.repo.filterPrimeLinkedEnabled()) }
+    var noEpicPrime by remember { mutableStateOf(!isInspectionMode && AppGraph.repo.noEpicPrimeLinked()) }
+    var noSteamPrime by remember { mutableStateOf(!isInspectionMode && AppGraph.repo.noSteamPrimeLinked()) }
+    var noGogPrime by remember { mutableStateOf(!isInspectionMode && AppGraph.repo.noGogPrimeLinked()) }
     var salesMinDiscount by remember { mutableStateOf(if (isInspectionMode) 0 else AppGraph.repo.salesMinDiscountPercent()) }
     var notifySalesDiscount by remember { mutableStateOf(if (isInspectionMode) 50 else AppGraph.repo.notifySalesMinDiscountPercent()) }
     var enabledStores by remember { mutableStateOf(if (isInspectionMode) setOf("epic", "steam", "gog", "prime") else AppGraph.repo.enabledStores()) }
@@ -626,6 +629,18 @@ private fun SettingsTab(busy: Boolean, onUpdate: () -> Unit, onCopyLog: () -> Un
             SettingRow("Filter Prime Linked Accounts", "Hide Prime games requiring linked Epic/Steam accounts if unlinked", filterPrimeLinked) {
                 filterPrimeLinked = it
                 AppGraph.repo.setFilterPrimeLinkedEnabled(it)
+            }
+            SettingRow("No Epic Account Linked to Prime", "Auto-hide Prime games requiring a linked Epic Games account", noEpicPrime) {
+                noEpicPrime = it
+                AppGraph.repo.setNoEpicPrimeLinked(it)
+            }
+            SettingRow("No Steam Account Linked to Prime", "Auto-hide Prime games requiring a linked Steam account", noSteamPrime) {
+                noSteamPrime = it
+                AppGraph.repo.setNoSteamPrimeLinked(it)
+            }
+            SettingRow("No GOG Account Linked to Prime", "Auto-hide Prime games requiring a linked GOG account", noGogPrime) {
+                noGogPrime = it
+                AppGraph.repo.setNoGogPrimeLinked(it)
             }
             Spacer(Modifier.height(10.dp))
             Text("Sales Visible Minimum Discount", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 14.sp)
@@ -761,6 +776,7 @@ private fun outcomeLabel(outcome: String): String = when (outcome) {
     "NEEDS_BROWSER" -> "Needs a tap"
     "NEEDS_LOGIN" -> "Needs sign-in"
     "CLAIMED" -> "Claimed"
+    "INELIGIBLE", "NOT_ELIGIBLE" -> "Not Eligible"
     "FAILED" -> "Failed"
     "RATE_LIMITED" -> "Paused"
     else -> outcome

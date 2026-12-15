@@ -52,11 +52,12 @@ class DiscoveryServiceImpl : DiscoveryService {
         offers
             .filter { offer ->
                 offer.free && (
-                    offer.url.startsWith("https://store.epicgames.com/en-US/p/") ||
+                    offer.url.contains("store.epicgames.com") ||
                         offer.url.startsWith("https://store.steampowered.com/app/") ||
-                        offer.url.startsWith("https://www.gog.com/en/game/") ||
+                        offer.url.contains("gog.com/en/game/") ||
+                        offer.url.contains("gog.com/game/") ||
                         (offer.store == "prime" && offer.url.startsWith("https://luna.amazon.com/claims/"))
-                    )
+                    ) && com.example.freegamesclaimer.store.isOfficialStoreUrl(offer.url)
             }
             .distinctBy { "${it.store}:${it.id}" }
     }
@@ -86,6 +87,10 @@ class DiscoveryServiceImpl : DiscoveryService {
      */
     private fun fetchPrimeOffers(): List<FreeOffer> {
         return try {
+            val noEpic = try { com.example.freegamesclaimer.AppGraph.repo.noEpicPrimeLinked() } catch (_: Exception) { false }
+            val noSteam = try { com.example.freegamesclaimer.AppGraph.repo.noSteamPrimeLinked() } catch (_: Exception) { false }
+            val noGog = try { com.example.freegamesclaimer.AppGraph.repo.noGogPrimeLinked() } catch (_: Exception) { false }
+
             val xml = httpGet("https://feed.eikowagenknecht.com/lootscraper_amazon_game.xml")
             val parser = Xml.newPullParser()
             parser.setInput(xml.byteInputStream(Charsets.UTF_8), "UTF-8")
@@ -114,29 +119,40 @@ class DiscoveryServiceImpl : DiscoveryService {
                         "link" -> {
                             val href = parser.getAttributeValue(null, "href")?.trim().orEmpty()
                             val host = runCatching { java.net.URL(href).host.lowercase() }.getOrDefault("")
-                            if (host == "luna.amazon.com" && href.contains("/claims/")) claimUrl = href
+                            if (host == "luna.amazon.com" || host == "gaming.amazon.com" || host.endsWith(".amazon.com")) {
+                                claimUrl = href
+                            }
                         }
                     }
                 } else if (event == XmlPullParser.END_TAG && parser.name.equals("entry", true)) {
                     val host = runCatching { java.net.URL(claimUrl).host.lowercase() }.getOrDefault("")
-                    if (title.isNotBlank() && host == "luna.amazon.com" && claimUrl.contains("/claims/")) {
-                        val stableId = externalId.ifBlank { claimUrl }
+                    val isPrimeHost = host == "luna.amazon.com" || host == "gaming.amazon.com" || host.endsWith(".amazon.com")
+                    if (title.isNotBlank() && isPrimeHost && claimUrl.isNotBlank()) {
                         val cleanTitle = title.substringAfter(" - ", title).trim()
-                        val artCandidate = imageUrl.trim().replace("&amp;", "&")
-                        val art = when {
-                            artCandidate.startsWith("//") -> "https:$artCandidate"
-                            artCandidate.startsWith("https://", true) -> artCandidate
-                            else -> null
+                        val lower = (cleanTitle + " " + claimUrl).lowercase()
+                        val reqEpic = lower.contains("epic")
+                        val reqSteam = lower.contains("steam")
+                        val reqGog = lower.contains("gog")
+                        val skip = (noEpic && reqEpic) || (noSteam && reqSteam) || (noGog && reqGog)
+
+                        if (!skip) {
+                            val stableId = externalId.ifBlank { claimUrl }
+                            val artCandidate = imageUrl.trim().replace("&amp;", "&")
+                            val art = when {
+                                artCandidate.startsWith("//") -> "https:$artCandidate"
+                                artCandidate.startsWith("https://", true) -> artCandidate
+                                else -> null
+                            }
+                            found.add(FreeOffer(
+                                id = "prime-" + stableId.hashCode().toUInt().toString(16),
+                                title = cleanTitle,
+                                store = "prime",
+                                url = claimUrl,
+                                free = true,
+                                priceLabel = "Included with Prime",
+                                imageUrl = art
+                            ))
                         }
-                        found.add(FreeOffer(
-                            id = "prime-" + stableId.hashCode().toUInt().toString(16),
-                            title = cleanTitle,
-                            store = "prime",
-                            url = claimUrl,
-                            free = true,
-                            priceLabel = "Included with Prime",
-                            imageUrl = art
-                        ))
                     }
                 }
                 event = parser.next()
@@ -159,25 +175,25 @@ class DiscoveryServiceImpl : DiscoveryService {
                 .getJSONArray("elements")
             (0 until elements.length()).mapNotNull { i ->
                 val el = elements.optJSONObject(i) ?: return@mapNotNull null
+                val title = el.optString("title").trim()
+                if (title.isBlank() || title.contains("Mystery Game", ignoreCase = true) || title == "[]") {
+                    return@mapNotNull null
+                }
                 if (!isFreeNow(el)) return@mapNotNull null
-                val slug = el.optJSONObject("catalogNs")
-                    ?.optJSONArray("mappings")
-                    ?.optJSONObject(0)
-                    ?.optString("pageSlug")
-                    ?.ifBlank { null }
-                    ?: el.optString("productSlug").substringBefore("/").ifBlank { null }
-                    ?: return@mapNotNull null
+
+                val slug = extractEpicSlug(el) ?: return@mapNotNull null
+
                 val categories = el.optJSONArray("categories")?.toString().orEmpty()
-                val original = el.optJSONObject("price")
-                    ?.optJSONObject("totalPrice")
-                    ?.optInt("originalPrice", 0) ?: 0
-                if (original <= 0) return@mapNotNull null
+                val priceObj = el.optJSONObject("price")?.optJSONObject("totalPrice")
+                val original = priceObj?.optInt("originalPrice", 0) ?: 0
+                val worthUsd = if (original > 0) original / 100.0 else null
+
                 FreeOffer(
-                    id = "epic-" + el.optString("id"),
-                    title = el.optString("title").ifBlank { return@mapNotNull null },
+                    id = "epic-" + el.optString("id", slug),
+                    title = title,
                     store = "epic",
                     url = "https://store.epicgames.com/en-US/p/$slug",
-                    worthUsd = original / 100.0,
+                    worthUsd = worthUsd,
                     isMobile = categories.contains("EG_MOBILE"),
                     free = true,
                     discountPercent = 100,
@@ -188,6 +204,50 @@ class DiscoveryServiceImpl : DiscoveryService {
         } catch (_: Exception) {
             emptyList()
         }
+    }
+
+    private fun extractEpicSlug(element: JSONObject): String? {
+        val candidates = mutableListOf<String?>()
+
+        candidates.add(
+            element.optJSONObject("catalogNs")
+                ?.optJSONArray("mappings")
+                ?.optJSONObject(0)
+                ?.optString("pageSlug")
+        )
+
+        candidates.add(
+            element.optJSONArray("offerMappings")
+                ?.optJSONObject(0)
+                ?.optString("pageSlug")
+        )
+
+        element.optJSONArray("customAttributes")?.let { attrs ->
+            for (i in 0 until attrs.length()) {
+                val attr = attrs.optJSONObject(i) ?: continue
+                val key = attr.optString("key")
+                if (key == "com.epicgames.app.productSlug" || key == "productSlug" || key == "pageSlug") {
+                    candidates.add(attr.optString("value"))
+                }
+            }
+        }
+
+        candidates.add(element.optString("productSlug"))
+        candidates.add(element.optString("urlSlug"))
+
+        for (candidate in candidates) {
+            if (candidate.isNullOrBlank()) continue
+            val clean = candidate.trim().substringBefore("/").substringBefore("?").lowercase()
+            if (clean.isNotBlank() && clean != "home" && clean != "[]" && clean != "null") {
+                return clean
+            }
+        }
+
+        val titleSlug = element.optString("title")
+            .lowercase()
+            .replace(Regex("[^a-z0-9]+"), "-")
+            .trim('-')
+        return titleSlug.ifBlank { null }
     }
 
     private fun epicImage(element: JSONObject): String? {
@@ -230,20 +290,32 @@ class DiscoveryServiceImpl : DiscoveryService {
             val products = JSONObject(text).optJSONArray("products") ?: return emptyList()
             (0 until products.length()).mapNotNull { i ->
                 val product = products.optJSONObject(i) ?: return@mapNotNull null
-                val title = product.optString("title")
+                val title = product.optString("title").trim()
                 if (title.isBlank() || title.contains("demo", ignoreCase = true)) return@mapNotNull null
-                val slug = product.optString("slug")
+                val slug = product.optString("slug").trim()
                 if (slug.isBlank()) return@mapNotNull null
                 val price = product.optJSONObject("price") ?: return@mapNotNull null
+
                 val finalAmount = price.optJSONObject("finalMoney")?.optString("amount")?.toDoubleOrNull()
+                    ?: price.optString("final").toDoubleOrNull()
+                    ?: price.optDouble("finalMoney", -1.0).takeIf { it >= 0 }
                 val baseAmount = price.optJSONObject("baseMoney")?.optString("amount")?.toDoubleOrNull()
-                if (finalAmount != 0.0 || baseAmount == null || baseAmount <= 0.0) return@mapNotNull null
+                    ?: price.optString("base").toDoubleOrNull()
+                    ?: price.optDouble("baseMoney", -1.0).takeIf { it >= 0 }
+                val discountPct = price.optInt("discountPercentage", -1)
+                    .takeIf { it >= 0 }
+                    ?: price.optString("discount").toIntOrNull()
+                    ?: if (finalAmount == 0.0 && baseAmount != null && baseAmount > 0.0) 100 else null
+
+                val isFree = finalAmount == 0.0 || discountPct == 100 || price.optBoolean("isFree", false)
+                if (!isFree) return@mapNotNull null
+
                 FreeOffer(
                     id = "gog-" + product.optString("id", slug),
                     title = title,
                     store = "gog",
                     url = "https://www.gog.com/en/game/$slug",
-                    worthUsd = baseAmount,
+                    worthUsd = baseAmount?.takeIf { it > 0.0 },
                     free = true,
                     discountPercent = 100,
                     priceLabel = "Free",
@@ -295,12 +367,12 @@ class DiscoveryServiceImpl : DiscoveryService {
                 ?.trim()
                 .orEmpty()
             if (title.isBlank()) return@mapNotNull null
-            val discount = Regex("data-discount=\"(\\d+)\"").find(chunk)?.groupValues?.getOrNull(1)?.toIntOrNull()
-            val cents = Regex("data-price-final=\"(\\d+)\"").find(chunk)?.groupValues?.getOrNull(1)?.toIntOrNull()
+            val discount = Regex("""data-discount="(-?\d+)"""").find(chunk)?.groupValues?.getOrNull(1)?.replace("-", "")?.toIntOrNull()
+            val cents = Regex("""data-price-final="(\d+)"""").find(chunk)?.groupValues?.getOrNull(1)?.toIntOrNull()
             val original = Regex("""discount_original_price">\$([0-9,.]+)""")
                 .find(chunk)?.groupValues?.getOrNull(1)?.replace(",", "")?.toDoubleOrNull()
             val image = Regex("""<img src="(https:[^"]+)"""").find(chunk)?.groupValues?.getOrNull(1)
-            val free = (discount == 100) || (cents == 0)
+            val free = (discount == 100) || (cents == 0 && discount != null && discount > 0)
             val price = when {
                 free -> "Free"
                 cents == null -> null
@@ -375,23 +447,56 @@ class DiscoveryServiceImpl : DiscoveryService {
     }
 
     private fun isFreeNow(element: JSONObject): Boolean {
-        val discountPrice = element.optJSONObject("price")
-            ?.optJSONObject("totalPrice")
-            ?.optInt("discountPrice", -1) ?: -1
-        if (discountPrice != 0) return false
-        val groups = element.optJSONObject("promotions")?.optJSONArray("promotionalOffers") ?: return false
+        val priceObj = element.optJSONObject("price")?.optJSONObject("totalPrice")
+        val discountPrice = priceObj?.optInt("discountPrice", -1) ?: -1
+
+        // If discountPrice > 0, it's paid right now
+        if (discountPrice > 0) return false
+
+        val promotions = element.optJSONObject("promotions") ?: return discountPrice == 0
+        val promoGroups = promotions.optJSONArray("promotionalOffers")
+
+        // If promotionalOffers is empty but upcomingPromotionalOffers has items, verify it's not purely upcoming
+        if (promoGroups == null || promoGroups.length() == 0) {
+            val upcomingGroups = promotions.optJSONArray("upcomingPromotionalOffers")
+            if (upcomingGroups != null && upcomingGroups.length() > 0) {
+                var isUpcomingOnly = false
+                for (i in 0 until upcomingGroups.length()) {
+                    val group = upcomingGroups.optJSONObject(i) ?: continue
+                    val offers = group.optJSONArray("promotionalOffers") ?: continue
+                    if (offers.length() > 0) {
+                        isUpcomingOnly = true
+                        break
+                    }
+                }
+                if (isUpcomingOnly && discountPrice != 0) return false
+            }
+            return discountPrice == 0
+        }
+
         val now = java.time.Instant.now()
-        for (i in 0 until groups.length()) {
-            val group = groups.optJSONObject(i) ?: continue
+        for (i in 0 until promoGroups.length()) {
+            val group = promoGroups.optJSONObject(i) ?: continue
             val offers = group.optJSONArray("promotionalOffers") ?: continue
             for (j in 0 until offers.length()) {
                 val promotion = offers.optJSONObject(j) ?: continue
-                val start = runCatching { java.time.Instant.parse(promotion.optString("startDate")) }.getOrNull() ?: continue
-                val end = runCatching { java.time.Instant.parse(promotion.optString("endDate")) }.getOrNull() ?: continue
-                if (!now.isBefore(start) && now.isBefore(end)) return true
+                val startStr = promotion.optString("startDate")
+                val endStr = promotion.optString("endDate")
+                val start = runCatching { java.time.Instant.parse(startStr) }.getOrNull()
+                val end = runCatching { java.time.Instant.parse(endStr) }.getOrNull()
+                if (start != null && end != null) {
+                    if (!now.isBefore(start) && now.isBefore(end)) {
+                        val discountSetting = promotion.optJSONObject("discountSetting")
+                        val discountPercentage = discountSetting?.optInt("discountPercentage", -1) ?: -1
+                        if (discountPercentage == 0 || discountPercentage == 100 || discountPrice == 0) {
+                            return true
+                        }
+                    }
+                }
             }
         }
-        return false
+
+        return discountPrice == 0
     }
 
     private fun unescape(value: String): String {
@@ -458,8 +563,13 @@ class DiscoveryServiceImpl : DiscoveryService {
                         if (appId != null) "https://store.steampowered.com/app/$appId/" else resolvedUrl
                     }
                     "epic" -> {
-                        val slug = resolvedUrl.substringAfter("/en-US/p/", "").substringBefore("/").substringBefore("?")
-                        if (slug.isNotBlank()) "https://store.epicgames.com/en-US/p/$slug" else resolvedUrl
+                        val path = resolvedUrl.substringAfter("store.epicgames.com", "").lowercase()
+                        val slug = when {
+                            path.contains("/p/") -> path.substringAfter("/p/").substringBefore("/").substringBefore("?")
+                            path.contains("/bundles/") -> path.substringAfter("/bundles/").substringBefore("/").substringBefore("?")
+                            else -> ""
+                        }
+                        if (slug.isNotBlank() && slug != "home" && slug != "[]") "https://store.epicgames.com/en-US/p/$slug" else resolvedUrl
                     }
                     else -> resolvedUrl
                 }
