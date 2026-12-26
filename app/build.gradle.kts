@@ -17,6 +17,11 @@ android {
     }
 
     buildTypes {
+        debug {
+            // Test builds install next to the released app instead of replacing it.
+            applicationIdSuffix = ".test"
+            versionNameSuffix = "-test"
+        }
         release {
             // Sideload build. Play Store uploads need a real upload key later.
             isMinifyEnabled = false
