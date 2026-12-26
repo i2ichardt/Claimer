@@ -1,5 +1,7 @@
 name: Publish release APK
 
+# Publishes dist/claimer-<versionName>-release.apk as v<versionName>, once.
+# A push to main without that file, or for a version already released, publishes nothing.
 on:
   push:
     branches: [ main ]
@@ -10,23 +12,41 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      # Certificate of releases since 0.1.12. Phones refuse an update signed with any other key.
+      SIGNER_PREFIX: 62051b8fd550288b
     steps:
       - uses: actions/checkout@v4
 
+      - name: Find an unreleased APK
+        id: find
+        run: |
+          version=$(sed -nE 's/^ *versionName = "([^"]+)".*/\1/p' app/build.gradle.kts)
+          apk="dist/claimer-$version-release.apk"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "apk=$apk" >> "$GITHUB_OUTPUT"
+          if [ ! -f "$apk" ]; then
+            echo "::notice::$apk is not in the repository, so nothing is published."
+          elif gh release view "v$version" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "::notice::v$version is already released."
+          else
+            echo "publish=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Check the signing key
+        if: steps.find.outputs.publish == 'true'
+        run: |
+          signer=$(ls -d "$ANDROID_HOME"/build-tools/*/ | sort -V | tail -1)apksigner
+          "$signer" verify --print-certs "${{ steps.find.outputs.apk }}" | tee certs.txt
+          grep -qi "SHA-256 digest: $SIGNER_PREFIX" certs.txt || {
+            echo "::error::This APK is signed with a different key, so phones would refuse the update."
+            exit 1
+          }
+
       - name: Publish GitHub release
-        uses: softprops/action-gh-release@v2
-        with:
-          files: dist/claimer-0.1.13-release.apk
-          tag_name: v0.1.13
-          name: Claimer 0.1.13
-          body: |
-            Sideload build of Free Games Claimer 0.1.13.
-            - **UI Refinements**: Removed hero header, added consolidated "Free" games section, added "Sales" section with user-configurable discount filter.
-            - **Enhanced Settings**: Added options for sales notification discount thresholds, free game tap notifications, Prime linked account filtering, and active game store selectors.
-            - **Live Progress & UX**: Added step-by-step discovery progress status and fixed-width price boxes.
-            - **Immediate Claim Sync**: Claim button status updates instantly upon returning from browser store claims.
-          draft: false
-          prerelease: false
-          fail_on_unmatched_files: true
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        if: steps.find.outputs.publish == 'true'
+        run: |
+          gh release create "v${{ steps.find.outputs.version }}" "${{ steps.find.outputs.apk }}" \
+            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --title "Claimer ${{ steps.find.outputs.version }}" --generate-notes
