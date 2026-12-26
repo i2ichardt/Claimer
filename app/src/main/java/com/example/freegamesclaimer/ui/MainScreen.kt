@@ -792,6 +792,7 @@ private fun outcomeLabel(outcome: String): String = when (outcome) {
     "CLAIMED" -> "Claimed"
     "INELIGIBLE", "NOT_ELIGIBLE" -> "Not Eligible"
     "FAILED" -> "Failed"
+    "NEEDS_BASE_GAME" -> "Needs base game"
     "RATE_LIMITED" -> "Paused"
     else -> outcome
 }
