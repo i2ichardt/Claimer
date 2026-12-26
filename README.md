@@ -39,7 +39,8 @@ To auto-claim games or preserve checkout sessions:
 
 ### 3. Claiming Free Games
 - **One-Tap Discovery**: On the **Offers** tab, tap **Claim now** to check for current free games and automatically process eligible offers.
-- **Browser Escalation**: If an offer requires verification or captcha (such as Epic Games checkout or Prime Gaming claims), the app opens the official store page in the full-screen viewer. Once confirmed on the store page, tap the compact **✓ Claimed** pill at the top, or tap the circle back button (`←`) to return.
+- **Hands-free claims**: Epic games and GOG homepage giveaways are claimed in the background once you are signed in. The app only presses "Get" and "Add to library", and stops if a price appears.
+- **Browser Escalation**: If an offer needs a captcha, a new sign-in, or a Prime Gaming claim, the app opens the official store page in the full-screen viewer. Once confirmed on the store page, tap the compact **✓ Claimed** pill at the top, or tap the circle back button (`←`) to return.
 - **Filter by Store**: Use the top filter chips (`All Stores`, `Epic Games`, `Steam`, `GOG`, `Prime`) to filter the catalog.
 
 ### 4. Using the Game Keys Vault
@@ -86,7 +87,7 @@ app/build/outputs/apk/release/app-release.apk
 
 - This application performs requests directly from your device to the official store endpoints.
 - Sessions and cookies are encrypted using Jetpack Security (`androidx.security.crypto`).
-- This app does not bypass CAPTCHAs or automate monetary checkouts. Free checkout and verification steps are handed off safely to the user.
+- This app does not bypass CAPTCHAs or automate monetary checkouts. Free claims stop at any price, and captchas are handed to the user. Epic claims confirm you are over 18 and accept the game's license agreement, and GOG giveaway claims agree to GOG's marketing emails. Each can be turned off under Settings.
 
 ---
 

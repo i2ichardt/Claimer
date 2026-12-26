@@ -374,6 +374,24 @@ class AppRepository(context: Context) {
         write("notify_free_tap.txt", enabled.toString())
     }
 
+    /** Claiming on Epic also confirms the person is over 18 and accepts each game's EULA. */
+    fun epicAutoAcceptEnabled(): Boolean = synchronized(lock) {
+        read("epic_auto_accept.txt")?.toBooleanStrictOrNull() ?: true
+    }
+
+    fun setEpicAutoAcceptEnabled(enabled: Boolean) = synchronized(lock) {
+        write("epic_auto_accept.txt", enabled.toString())
+    }
+
+    /** Claiming a GOG giveaway also accepts marketing emails from GOG and its partners. */
+    fun gogAutoAcceptEnabled(): Boolean = synchronized(lock) {
+        read("gog_auto_accept.txt")?.toBooleanStrictOrNull() ?: true
+    }
+
+    fun setGogAutoAcceptEnabled(enabled: Boolean) = synchronized(lock) {
+        write("gog_auto_accept.txt", enabled.toString())
+    }
+
     fun filterPrimeLinkedEnabled(): Boolean = synchronized(lock) {
         read("filter_prime_linked.txt")?.toBooleanStrictOrNull() ?: false
     }

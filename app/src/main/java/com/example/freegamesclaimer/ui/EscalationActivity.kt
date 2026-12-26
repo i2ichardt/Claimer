@@ -45,9 +45,14 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.example.freegamesclaimer.AppGraph
 import com.example.freegamesclaimer.data.ClaimLogEntry
+import com.example.freegamesclaimer.store.AutoAccept
+import com.example.freegamesclaimer.store.ClaimScript
+import com.example.freegamesclaimer.store.ClaimStep
+import com.example.freegamesclaimer.store.GOG_GIVEAWAY_ID_PREFIX
+import com.example.freegamesclaimer.store.GOG_HOME
 import com.example.freegamesclaimer.update.ClaimReport
 
-/** Presses Get, then Add to Library, on the official store page. */
+/** Shows the store page while assets/claim.js claims the game, so a person can help if a store asks. */
 class EscalationActivity : ComponentActivity() {
     private val handler = Handler(Looper.getMainLooper())
     private val pages = mutableListOf<WebView>()
@@ -59,7 +64,7 @@ class EscalationActivity : ComponentActivity() {
     private var stores = listOf<String>()
     private var offerIds = listOf<String>()
     private var mainPage: WebView? = null
-    private var status by mutableStateOf("Complete the store claim. Only the safe library step may be automated.")
+    private var status by mutableStateOf("Opening the store page...")
 
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -110,7 +115,7 @@ class EscalationActivity : ComponentActivity() {
                         mainPage = main
                         root.addView(main, FrameLayout.LayoutParams(MATCH, MATCH))
                         root.addView(popupHost, FrameLayout.LayoutParams(MATCH, MATCH))
-                        main.loadUrl(urls.first())
+                        main.loadUrl(claimPage(0))
                         root
                     }
                 )
@@ -260,14 +265,15 @@ class EscalationActivity : ComponentActivity() {
 
     private fun tick(view: WebView, gen: Int) {
         if (gen != generation || view.parent == null && !pages.contains(view)) return
-        view.evaluateJavascript(CLICK_SCRIPT) { raw ->
-            if (gen != generation) return@evaluateJavascript
-            val statusLine = raw?.trim()?.trim('"')?.replace("\\\"", "\"") ?: "WAITING"
-            handle(view, gen, statusLine)
+        // Only claim actions carry an offer id. A sale or key page opened to browse is left alone.
+        if (queueIndex >= urls.size || offerIds.getOrElse(queueIndex) { "" }.isBlank()) return
+        val store = stores.getOrElse(queueIndex) { "epic" }
+        ClaimScript.step(view, store, AutoAccept(AppGraph.repo.epicAutoAcceptEnabled(), AppGraph.repo.gogAutoAcceptEnabled())) { step ->
+            if (gen == generation) handle(view, gen, step)
         }
     }
 
-    private fun handle(view: WebView, gen: Int, statusLine: String) {
+    private fun handle(view: WebView, gen: Int, step: ClaimStep) {
         val pageTitle = view.title?.substringBefore("|")?.substringBefore("-")?.trim().orEmpty()
         val given = titles.getOrElse(queueIndex) { "" }
         val title = when {
@@ -275,35 +281,42 @@ class EscalationActivity : ComponentActivity() {
             pageTitle.length > 2 && !pageTitle.contains("Epic Games", true) -> pageTitle
             else -> "Free game"
         }
-        val url = urls.getOrElse(queueIndex) { "" }
+        val url = urls[queueIndex]
         val store = stores.getOrElse(queueIndex) { "epic" }
-        when {
-            statusLine.startsWith("OWNED") -> {
-                status = "$title is already in the library."
+        when (step.state) {
+            "OWNED" -> {
+                status = "$title is in the library."
                 AppGraph.repo.addLog(
-                    ClaimLogEntry(0L, offerIds.getOrElse(queueIndex) { url }, title, store, System.currentTimeMillis(), "CLAIMED", "Ownership confirmed in store page", url)
+                    ClaimLogEntry(0L, offerIds.getOrElse(queueIndex) { "" }.ifBlank { url }, title, store, System.currentTimeMillis(), "CLAIMED", "Ownership confirmed in store page", url)
                 )
                 AppGraph.repo.removePending(offerIds.getOrElse(queueIndex) { "" })
+                CookieManager.getInstance().flush()
                 advance()
+                return
             }
-            statusLine.startsWith("CAPTCHA") -> {
-                status = "Captcha on $title. Finish it, then claim again."
-                ClaimReport.append(this, title, url, statusLine)
+            "PAID", "UNAVAILABLE" -> {
+                status = "Stopped on $title: ${step.detail}"
+                ClaimReport.append(this, title, url, "${step.state}: ${step.detail}")
+                handler.postDelayed({ if (gen == generation) advance() }, 2500)
+                return
             }
-            statusLine.startsWith("CLICKED:add to library") -> {
-                status = "Clicked Add to Library for $title"
-                attempts++
-                handler.postDelayed({ tick(view, gen) }, 1500)
-            }
-            attempts >= 8 -> {
-                status = "Waiting for you to finish the claim for $title. Tap I claimed this game after the store confirms it."
-                ClaimReport.append(this, title, url, "manual claim required: $statusLine")
-            }
-            else -> {
-                attempts++
-                handler.postDelayed({ tick(view, gen) }, 1200)
+            "CAPTCHA" -> status = "Finish the captcha for $title. The claim continues by itself."
+            "LOGIN" -> status = "Sign in to continue claiming $title."
+            "CLICKED" -> status = "Claiming $title..."
+            else -> if (attempts == SLOW_AFTER) {
+                status = "Still waiting on $title. You can finish it here, then tap Claimed."
+                ClaimReport.append(this, title, url, "slow claim: ${step.detail}")
             }
         }
+        // Keep watching, so the claim carries on after a captcha, a sign-in or a manual tap.
+        attempts++
+        handler.postDelayed({ tick(view, gen) }, if (attempts > SLOW_AFTER) 3000 else 1200)
+    }
+
+    /** GOG claims from its homepage banner, not from the game's own page. */
+    private fun claimPage(index: Int): String {
+        val isBannerGiveaway = offerIds.getOrElse(index) { "" }.startsWith(GOG_GIVEAWAY_ID_PREFIX)
+        return if (isBannerGiveaway) GOG_HOME else urls[index]
     }
 
     private fun confirmCurrentClaim() {
@@ -340,7 +353,7 @@ class EscalationActivity : ComponentActivity() {
         }
         generation++
         status = "Opening ${titles.getOrElse(queueIndex) { "the next game" }}"
-        mainPage?.loadUrl(urls[queueIndex])
+        mainPage?.loadUrl(claimPage(queueIndex))
     }
 
     private fun saveCookies(storeId: String, url: String) {
@@ -371,35 +384,6 @@ class EscalationActivity : ComponentActivity() {
         private const val MATCH = ViewGroup.LayoutParams.MATCH_PARENT
         private const val CHROME_MOBILE =
             "Mozilla/5.0 (Linux; Android 14; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36"
-        private val CLICK_SCRIPT = """
-            (function(){
-              var html = document.body ? document.body.innerHTML : '';
-              var visible = document.body ? document.body.innerText.toLowerCase() : '';
-              if (/hcaptcha|arkoselabs|recaptcha|captcha-widget|verify you are human/i.test(html)) return 'CAPTCHA';
-              var nodes = document.querySelectorAll('button, [role="button"]');
-              var seen = [];
-              function label(node){ return (node.innerText || node.getAttribute('aria-label') || '').replace(/\s+/g, ' ').trim().toLowerCase(); }
-              for (var own = 0; own < nodes.length; own++) {
-                var ownedLabel = label(nodes[own]);
-                if (ownedLabel === 'in library' || ownedLabel === 'owned') return 'OWNED';
-              }
-              var order = ['add to library'];
-              for (var i = 0; i < nodes.length; i++) {
-                var text = label(nodes[i]);
-                if (text) seen.push(text);
-              }
-              for (var j = 0; j < order.length; j++) {
-                for (var k = 0; k < nodes.length; k++) {
-                  var text = label(nodes[k]);
-                  if (!text || nodes[k].disabled || nodes[k].getAttribute('aria-disabled') === 'true') continue;
-                  if (text === order[j]) {
-                    nodes[k].click();
-                    return 'CLICKED:' + order[j] + ' buttons=' + seen.slice(0, 8).join(' | ');
-                  }
-                }
-              }
-              return 'WAITING buttons=' + seen.slice(0, 8).join(' | ');
-            })();
-        """.trimIndent()
+        private const val SLOW_AFTER = 40
     }
 }

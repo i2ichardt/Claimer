@@ -12,11 +12,16 @@ android {
         applicationId = "com.example.freegamesclaimer"
         minSdk = 26
         targetSdk = 34
-        versionCode = 15
-        versionName = "0.1.14"
+        versionCode = 16
+        versionName = "0.1.15"
     }
 
     buildTypes {
+        debug {
+            // Test builds install next to the released app instead of replacing it.
+            applicationIdSuffix = ".test"
+            versionNameSuffix = "-test"
+        }
         release {
             // Sideload build. Play Store uploads need a real upload key later.
             isMinifyEnabled = false
@@ -59,6 +64,8 @@ dependencies {
     implementation("androidx.work:work-runtime-ktx:2.9.0")
     implementation("androidx.security:security-crypto:1.0.0")
     implementation("io.coil-kt:coil-compose:2.6.0")
+    testImplementation("junit:junit:4.13.2")
+    testImplementation("org.json:json:20240303")
     debugImplementation("androidx.compose.ui:ui-tooling")
     debugImplementation("androidx.compose.ui:ui-test-manifest")
 }
