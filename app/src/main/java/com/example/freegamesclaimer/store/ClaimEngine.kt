@@ -8,8 +8,10 @@ import com.example.freegamesclaimer.data.FreeOffer
 import com.example.freegamesclaimer.data.PendingAction
 import com.example.freegamesclaimer.notification.ClaimNotifier
 import com.example.freegamesclaimer.vault.SecureVault
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 
 data class ClaimRunSummary(
     val discovered: Int,
@@ -62,6 +64,7 @@ class ClaimEngine(
         val offers = discoverOnly(onProgress)
         // Android stops background work after 10 minutes and one Epic claim can take three.
         val epicDeadline = System.currentTimeMillis() + 5 * 60_000L
+        val steamLibrary = SteamLibrary(steamCookies())
         var claimed = 0
         var escalated = 0
         var skipped = 0
@@ -87,7 +90,7 @@ class ClaimEngine(
                         escalations.add(PendingAction("gog", offer.title, offer.url, offer.id))
                     }
                 }
-                "steam" -> when (claimSteam(offer)) {
+                "steam" -> when (claimSteam(offer, steamLibrary)) {
                     SteamResult.CLAIMED -> claimed++
                     SteamResult.SKIPPED -> skipped++
                     SteamResult.ESCALATE -> {
@@ -165,11 +168,32 @@ class ClaimEngine(
         return false
     }
 
+    private fun steamCookies() = sessionCookies("steam", "https://store.steampowered.com/")
+
     private enum class SteamResult { CLAIMED, SKIPPED, ESCALATE }
 
-    private suspend fun claimSteam(offer: FreeOffer): SteamResult {
+    private suspend fun claimSteam(offer: FreeOffer, library: SteamLibrary): SteamResult {
         val subId = offer.packageId ?: steamSubId(offer.url)
-        val cookies = vault.loadCookies("steam", "store.steampowered.com")
+        val cookies = steamCookies()
+        val appId = Regex("/app/(\\d+)").find(offer.url)?.groupValues?.get(1)
+        if (appId != null && cookies.isNotEmpty()) {
+            when (val eligibility = withContext(Dispatchers.IO) { library.check(appId) }) {
+                SteamEligibility.Claimable -> Unit
+                SteamEligibility.AlreadyOwned -> {
+                    log(offer, "CLAIMED", "Already in your Steam library")
+                    return SteamResult.SKIPPED
+                }
+                is SteamEligibility.NeedsBaseGame -> {
+                    // Not marked ineligible: it becomes claimable if the person gets the base game.
+                    log(offer, "NEEDS_BASE_GAME", "Skipped: Steam only gives this DLC to owners of ${eligibility.baseGame}")
+                    return SteamResult.SKIPPED
+                }
+                SteamEligibility.SignedOut -> {
+                    log(offer, "NEEDS_LOGIN", "Sign in to Steam again, so the app can check whether you own this DLC's base game")
+                    return SteamResult.ESCALATE
+                }
+            }
+        }
         if (subId == null || cookies.isEmpty()) {
             val detail = when {
                 cookies.isEmpty() -> "Sign in to Steam, then complete the claim in the browser"
