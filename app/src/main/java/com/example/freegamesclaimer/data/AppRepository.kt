@@ -31,6 +31,8 @@ class AppRepository(context: Context) {
                     put("priceLabel", o.priceLabel ?: JSONObject.NULL)
                     put("imageUrl", o.imageUrl ?: JSONObject.NULL)
                     put("packageId", o.packageId ?: JSONObject.NULL)
+                    put("dlcFor", o.dlcFor ?: JSONObject.NULL)
+                    put("missingBaseGame", o.missingBaseGame)
                 })
             }
         }.toString())
@@ -53,7 +55,9 @@ class AppRepository(context: Context) {
                 discountPercent = if (o.isNull("discountPercent")) null else o.optInt("discountPercent"),
                 priceLabel = if (o.isNull("priceLabel")) null else o.optString("priceLabel"),
                 imageUrl = if (o.isNull("imageUrl")) null else o.optString("imageUrl").ifBlank { null },
-                packageId = if (o.isNull("packageId")) null else o.optString("packageId").ifBlank { null }
+                packageId = if (o.isNull("packageId")) null else o.optString("packageId").ifBlank { null },
+                dlcFor = if (o.isNull("dlcFor")) null else o.optString("dlcFor").ifBlank { null },
+                missingBaseGame = o.optBoolean("missingBaseGame", false)
             )
         }
     }
@@ -317,6 +321,8 @@ class AppRepository(context: Context) {
                 put("priceLabel", o.priceLabel ?: JSONObject.NULL)
                 put("imageUrl", o.imageUrl ?: JSONObject.NULL)
                 put("packageId", o.packageId ?: JSONObject.NULL)
+                put("dlcFor", o.dlcFor ?: JSONObject.NULL)
+                put("missingBaseGame", o.missingBaseGame)
             })
         }
     }.toString()
@@ -337,7 +343,9 @@ class AppRepository(context: Context) {
                 free = o.optBoolean("free", false),
                 discountPercent = if (o.isNull("discountPercent")) null else o.optInt("discountPercent"),
                 priceLabel = if (o.isNull("priceLabel")) null else o.optString("priceLabel"),
-                imageUrl = if (o.isNull("imageUrl")) null else o.optString("imageUrl").ifBlank { null }
+                imageUrl = if (o.isNull("imageUrl")) null else o.optString("imageUrl").ifBlank { null },
+                dlcFor = if (o.isNull("dlcFor")) null else o.optString("dlcFor").ifBlank { null },
+                missingBaseGame = o.optBoolean("missingBaseGame", false)
             )
         }
     }

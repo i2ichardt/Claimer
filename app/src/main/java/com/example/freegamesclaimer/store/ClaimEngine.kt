@@ -35,9 +35,13 @@ class ClaimEngine(
 ) {
     private val runMutex = Mutex()
 
-    suspend fun discoverOnly(onProgress: (String) -> Unit = {}): List<FreeOffer> {
+    suspend fun discoverOnly(
+        library: SteamLibrary = SteamLibrary(steamCookies()),
+        onProgress: (String) -> Unit = {}
+    ): List<FreeOffer> {
         val offers = discovery.discoverOffers(onProgress).filter { it.free && isOfficialStoreUrl(it.url) }
             .distinctBy { "${it.store}:${it.id}" }
+            .let { found -> withContext(Dispatchers.IO) { found.map { if (it.store == "steam") library.describe(it) else it } } }
         repo.saveOffers(offers)
         // A catalog refresh must not discard actions the user has not completed.
         val giveaways = offers.filter { it.store == "epic" && it.free }
@@ -61,10 +65,10 @@ class ClaimEngine(
     }
 
     suspend fun run(context: Context, onProgress: (String) -> Unit = {}): ClaimRunSummary = runMutex.withLock {
-        val offers = discoverOnly(onProgress)
+        val steamLibrary = SteamLibrary(steamCookies())
+        val offers = discoverOnly(steamLibrary, onProgress)
         // Android stops background work after 10 minutes and one Epic claim can take three.
         val epicDeadline = System.currentTimeMillis() + 5 * 60_000L
-        val steamLibrary = SteamLibrary(steamCookies())
         var claimed = 0
         var escalated = 0
         var skipped = 0
@@ -175,7 +179,7 @@ class ClaimEngine(
     private suspend fun claimSteam(offer: FreeOffer, library: SteamLibrary): SteamResult {
         val subId = offer.packageId ?: steamSubId(offer.url)
         val cookies = steamCookies()
-        val appId = Regex("/app/(\\d+)").find(offer.url)?.groupValues?.get(1)
+        val appId = steamAppId(offer.url)
         if (appId != null && cookies.isNotEmpty()) {
             when (val eligibility = withContext(Dispatchers.IO) { library.check(appId) }) {
                 SteamEligibility.Claimable -> Unit

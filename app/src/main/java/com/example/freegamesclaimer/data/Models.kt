@@ -12,7 +12,11 @@ data class FreeOffer(
     val discountPercent: Int? = null,
     val priceLabel: String? = null,
     val imageUrl: String? = null,
-    val packageId: String? = null
+    val packageId: String? = null,
+    /** Name of the game this DLC belongs to, or null when the offer is not DLC. */
+    val dlcFor: String? = null,
+    /** True when the store confirmed the account does not own that game. */
+    val missingBaseGame: Boolean = false
 )
 
 data class ClaimLogEntry(
