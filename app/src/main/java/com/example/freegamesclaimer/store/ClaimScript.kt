@@ -19,14 +19,17 @@ data class ClaimStep(val state: String, val detail: String) {
     }
 }
 
+/** Which stores' terms the person lets the app accept while claiming. */
+data class AutoAccept(val epic: Boolean, val gog: Boolean)
+
 /** Runs one step of assets/claim.js in a store page. */
 object ClaimScript {
     @Volatile private var source: String? = null
 
-    fun step(view: WebView, store: String, gogAutoAccept: Boolean, onStep: (ClaimStep) -> Unit) {
+    fun step(view: WebView, store: String, accept: AutoAccept, onStep: (ClaimStep) -> Unit) {
         val js = source ?: load(view.context).also { source = it }
         val safeStore = store.filter { it.isLetter() }
-        view.evaluateJavascript("$js\nclaimStep('$safeStore', {gogAutoAccept: $gogAutoAccept});") { onStep(ClaimStep.parse(it)) }
+        view.evaluateJavascript("$js\nclaimStep('$safeStore', {epicAutoAccept: ${accept.epic}, gogAutoAccept: ${accept.gog}});") { onStep(ClaimStep.parse(it)) }
     }
 
     private fun load(context: Context): String =

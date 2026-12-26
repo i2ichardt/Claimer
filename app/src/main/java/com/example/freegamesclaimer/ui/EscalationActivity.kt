@@ -45,6 +45,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.example.freegamesclaimer.AppGraph
 import com.example.freegamesclaimer.data.ClaimLogEntry
+import com.example.freegamesclaimer.store.AutoAccept
 import com.example.freegamesclaimer.store.ClaimScript
 import com.example.freegamesclaimer.store.ClaimStep
 import com.example.freegamesclaimer.store.GOG_GIVEAWAY_ID_PREFIX
@@ -267,7 +268,7 @@ class EscalationActivity : ComponentActivity() {
         // Only claim actions carry an offer id. A sale or key page opened to browse is left alone.
         if (queueIndex >= urls.size || offerIds.getOrElse(queueIndex) { "" }.isBlank()) return
         val store = stores.getOrElse(queueIndex) { "epic" }
-        ClaimScript.step(view, store, AppGraph.repo.gogAutoAcceptEnabled()) { step ->
+        ClaimScript.step(view, store, AutoAccept(AppGraph.repo.epicAutoAcceptEnabled(), AppGraph.repo.gogAutoAcceptEnabled())) { step ->
             if (gen == generation) handle(view, gen, step)
         }
     }

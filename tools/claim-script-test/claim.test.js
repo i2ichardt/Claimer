@@ -19,11 +19,11 @@ const epicPage = ({ loggedIn = true, cta = 'Get', extra = '' } = {}) => `
       const f = document.createElement('iframe'); f.id = 'co'; f.src = '/checkout?x=1'; f.width = 900; f.height = 800; document.body.append(f); }
     function done() { adds++; setTimeout(() => { co.remove(); cta.innerText = 'In Library'; }, 300); }
   </script>`;
-const checkout = (button, text = '') => `<p>${text}</p><button onclick="parent.done()">${button}</button>`;
+const checkout = (button, text = '$0.00') => `<p>${text}</p><button onclick="parent.done()">${button}</button>`;
 
 (async () => {
   const browser = await chromium.launch();
-  async function run(url, html, { frame = checkout('Add to library'), store = 'epic', options = {}, max = 12 } = {}) {
+  async function run(url, html, { frame = checkout('Add to library'), store = 'epic', options = { epicAutoAccept: true }, max = 12 } = {}) {
     const page = await browser.newPage();
     await page.route('**/*', (r) => {
       const u = new URL(r.request().url());
@@ -58,6 +58,11 @@ const checkout = (button, text = '') => `<p>${text}</p><button onclick="parent.d
       assert.match(r.last, /^PAID/); assert.equal(r.adds, 0); },
     'checkout with a zero price continues': async () =>
       assert.equal((await run(EPIC, epicPage(), { frame: checkout('Add to library', 'Total $0.00') })).last, 'OWNED'),
+    'checkout without a total waits': async () => {
+      const r = await run(EPIC, epicPage(), { frame: checkout('Add to library', 'Checkout') });
+      assert.match(r.last, /^WAITING/); assert.equal(r.adds, 0); },
+    'epic respects the off switch': async () => {
+      const r = await run(EPIC, epicPage(), { options: {}, max: 3 }); assert.match(r.last, /^WAITING/); assert.equal(r.gets, 0); },
     'place order is never pressed': async () => {
       const r = await run(EPIC, epicPage(), { frame: checkout('Place order') });
       assert.match(r.last, /^PAID/); assert.equal(r.adds, 0); },

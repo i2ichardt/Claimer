@@ -16,6 +16,7 @@ import kotlin.coroutines.resume
 
 /**
  * Claims one Epic game in an off-screen WebView that shares the sign-in made in the app.
+ * Callers must first check that the person lets the app accept Epic's terms.
  * Anything it cannot finish comes back as a step the caller hands to the person.
  */
 class BackgroundEpicClaimer {
@@ -61,14 +62,14 @@ class BackgroundEpicClaimer {
     }
 
     private suspend fun step(view: WebView): ClaimStep = suspendCancellableCoroutine { result ->
-        ClaimScript.step(view, "epic", gogAutoAccept = false) { if (result.isActive) result.resume(it) }
+        ClaimScript.step(view, "epic", AutoAccept(epic = true, gog = false)) { if (result.isActive) result.resume(it) }
     }
 
     private companion object {
         const val WIDTH = 1080
         const val HEIGHT = 2200
         const val STEP_MS = 1200L
-        // The recorded claim took about 20 seconds from "Get" to "In Library".
-        const val TIMEOUT_MS = 90_000L
+        // Recorded claims took 20 to 75 seconds, most of it Epic's invisible captcha check.
+        const val TIMEOUT_MS = 180_000L
     }
 }

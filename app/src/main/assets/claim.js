@@ -12,7 +12,7 @@
  *   CLICKED, WAITING                       call again
  *
  * It presses only the exact labels below. It never presses "Place order" or "Buy now", never solves
- * a captcha, and stops when the checkout shows any price above zero.
+ * a captcha, and presses "Add to library" only when the checkout shows a zero total and nothing else.
  */
 (function () {
   var RETRY_MS = 20000;
@@ -42,7 +42,7 @@
     return 'CLICKED:' + name;
   }
 
-  /* hCaptcha loads an invisible frame on every Epic claim. Only a visible puzzle needs a person. */
+  /* hCaptcha loads an invisible frame on every Epic claim and can take a minute to pass. Only a visible puzzle needs a person. */
   function captchaShowing() {
     var frames = document.querySelectorAll('iframe[src*="hcaptcha.com"], iframe[src*="arkoselabs.com"], iframe[src*="recaptcha"]');
     return Array.prototype.some.call(frames, function (frame) {
@@ -57,9 +57,11 @@
     });
   }
 
-  function hasPrice(text) {
+  /* 'none' until the total has loaded, then 'zero' or 'paid'. */
+  function total(text) {
     var amounts = text.match(/(?:[$€£¥₹]|\b(?:USD|EUR|GBP|CAD|AUD)\b)\s*\d[\d.,]*|\d[\d.,]*\s*(?:[€£¥₹]|\b(?:USD|EUR|GBP|CAD|AUD)\b)/gi) || [];
-    return amounts.some(function (amount) { return /[1-9]/.test(amount); });
+    if (!amounts.length) return 'none';
+    return amounts.some(function (amount) { return /[1-9]/.test(amount); }) ? 'paid' : 'zero';
   }
 
   function checkoutDocument() {
@@ -74,15 +76,18 @@
     return null;
   }
 
-  function epic() {
+  function epic(options) {
     if (/\/id\/login/.test(location.pathname)) return 'LOGIN';
     if (location.hostname !== 'store.epicgames.com') return 'WAITING:' + location.hostname;
 
     var checkout = checkoutDocument();
     if (checkout) {
+      /* "Add to library" also confirms the account holder is over 18 and accepts the game's EULA. */
+      if (!options.epicAutoAccept) return 'WAITING:tap Add to library yourself';
       var add = find(checkout, ['add to library']);
-      if (hasPrice(checkout.body.innerText || '')) return 'PAID:checkout shows a price';
-      if (add) return press('add to library', add);
+      var price = total(checkout.body.innerText || '');
+      if (price === 'paid') return 'PAID:checkout shows a price';
+      if (add) return price === 'zero' ? press('add to library', add) : 'WAITING:checkout total';
       if (find(checkout, ['place order', 'buy now', 'pay now'])) return 'PAID:checkout asks for an order';
       return 'WAITING:checkout';
     }
@@ -93,7 +98,7 @@
     if (text === 'in library' || text === 'owned') return 'OWNED';
     var nav = document.querySelector('egs-navigation');
     if (nav && nav.getAttribute('isloggedin') === 'false') return 'LOGIN';
-    if (text === 'get') return press('get', main);
+    if (text === 'get') return options.epicAutoAccept ? press('get', main) : 'WAITING:tap Get yourself';
     if (text === 'buy now' || text === 'pre-purchase') return 'PAID:the game is not free now';
     if (text) return 'UNAVAILABLE:' + text;
     return 'WAITING:no claim button yet';
@@ -109,7 +114,7 @@
 
   window.claimStep = function (store, options) {
     if (captchaShowing()) return 'CAPTCHA';
-    if (store === 'epic') return epic();
+    if (store === 'epic') return epic(options || {});
     if (store === 'gog') return gog(options || {});
     return 'WAITING:manual store';
   };

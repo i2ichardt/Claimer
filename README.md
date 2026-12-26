@@ -87,7 +87,7 @@ app/build/outputs/apk/release/app-release.apk
 
 - This application performs requests directly from your device to the official store endpoints.
 - Sessions and cookies are encrypted using Jetpack Security (`androidx.security.crypto`).
-- This app does not bypass CAPTCHAs or automate monetary checkouts. Free claims stop at any price, and captchas are handed to the user. GOG giveaway claims agree to GOG's marketing emails; turn that off under Settings.
+- This app does not bypass CAPTCHAs or automate monetary checkouts. Free claims stop at any price, and captchas are handed to the user. Epic claims confirm you are over 18 and accept the game's license agreement, and GOG giveaway claims agree to GOG's marketing emails. Each can be turned off under Settings.
 
 ---
 

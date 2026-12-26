@@ -60,6 +60,8 @@ class ClaimEngine(
 
     suspend fun run(context: Context, onProgress: (String) -> Unit = {}): ClaimRunSummary = runMutex.withLock {
         val offers = discoverOnly(onProgress)
+        // Android stops background work after 10 minutes and one Epic claim can take three.
+        val epicDeadline = System.currentTimeMillis() + 5 * 60_000L
         var claimed = 0
         var escalated = 0
         var skipped = 0
@@ -95,7 +97,7 @@ class ClaimEngine(
                 }
                 "epic" -> {
                     onProgress("Claiming ${offer.title} on Epic...")
-                    if (claimEpic(context, offer)) claimed++ else {
+                    if (claimEpic(context, offer, epicDeadline)) claimed++ else {
                         escalated++
                         escalations.add(PendingAction("epic", offer.title, offer.url, offer.id))
                     }
@@ -116,7 +118,15 @@ class ClaimEngine(
         ClaimRunSummary(offers.size, claimed, escalated, skipped, pending.firstOrNull())
     }
 
-    private suspend fun claimEpic(context: Context, offer: FreeOffer): Boolean {
+    private suspend fun claimEpic(context: Context, offer: FreeOffer, deadline: Long): Boolean {
+        if (!repo.epicAutoAcceptEnabled()) {
+            log(offer, "NEEDS_BROWSER", "Auto-accepting Epic's terms is off; claim this one yourself")
+            return false
+        }
+        if (System.currentTimeMillis() > deadline) {
+            log(offer, "NEEDS_BROWSER", "Ran out of time in this check; the next one tries again")
+            return false
+        }
         val step = runCatching { epic.claim(context, offer.url) }.getOrElse {
             if (it is kotlinx.coroutines.CancellationException) throw it
             ClaimStep("WAITING", it.message ?: "browser failed")
