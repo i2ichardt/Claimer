@@ -560,6 +560,7 @@ private fun SettingsTab(busy: Boolean, onUpdate: () -> Unit, onCopyLog: () -> Un
     var autoClaim by remember { mutableStateOf(!isInspectionMode && AppGraph.repo.autoClaimEnabled()) }
     var priceAlerts by remember { mutableStateOf(!isInspectionMode && AppGraph.repo.priceAlertsEnabled()) }
     var notifyFreeTap by remember { mutableStateOf(!isInspectionMode && AppGraph.repo.notifyFreeTapEnabled()) }
+    var gogAutoAccept by remember { mutableStateOf(!isInspectionMode && AppGraph.repo.gogAutoAcceptEnabled()) }
     var filterPrimeLinked by remember { mutableStateOf(!isInspectionMode && AppGraph.repo.filterPrimeLinkedEnabled()) }
     var noEpicPrime by remember { mutableStateOf(!isInspectionMode && AppGraph.repo.noEpicPrimeLinked()) }
     var noSteamPrime by remember { mutableStateOf(!isInspectionMode && AppGraph.repo.noSteamPrimeLinked()) }
@@ -625,6 +626,10 @@ private fun SettingsTab(busy: Boolean, onUpdate: () -> Unit, onCopyLog: () -> Un
             SettingRow("Notify Free Games Needing Tap", "Notify when free games require you to complete a manual tap/claim", notifyFreeTap) {
                 notifyFreeTap = it
                 AppGraph.repo.setNotifyFreeTapEnabled(it)
+            }
+            SettingRow("Auto-Claim GOG Giveaways", "Each claim agrees to marketing emails from GOG and its partners. Turn off to claim GOG giveaways yourself.", gogAutoAccept) {
+                gogAutoAccept = it
+                AppGraph.repo.setGogAutoAcceptEnabled(it)
             }
             SettingRow("Filter Prime Linked Accounts", "Hide Prime games requiring linked Epic/Steam accounts if unlinked", filterPrimeLinked) {
                 filterPrimeLinked = it

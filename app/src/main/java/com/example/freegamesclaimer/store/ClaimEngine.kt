@@ -113,15 +113,26 @@ class ClaimEngine(
         ClaimRunSummary(offers.size, claimed, escalated, skipped, pending.firstOrNull())
     }
 
+    /** The WebView keeps refreshing its cookies, so prefer them over the copy saved at sign-in. */
+    private fun sessionCookies(storeId: String, url: String): Map<String, String> {
+        val live = runCatching { android.webkit.CookieManager.getInstance().getCookie(url) }.getOrNull().orEmpty()
+            .split(';').map { it.trim() }.filter { it.contains('=') }
+            .associate { it.substringBefore('=') to it.substringAfter('=') }
+        return vault.loadCookies(storeId, hostOf(url)) + live
+    }
+
     private suspend fun claimGog(offer: FreeOffer): Boolean {
-        val cookies = vault.loadCookies("gog", "www.gog.com")
-        val result = gog.claim(offer, cookies)
+        if (!repo.gogAutoAcceptEnabled()) {
+            log(offer, "NEEDS_BROWSER", "Auto-accepting GOG's marketing emails is off; claim this one yourself")
+            return false
+        }
+        val result = gog.claim(offer, sessionCookies("gog", GOG_HOME))
         if (result.isSuccess) {
             log(offer, "CLAIMED", result.getOrNull())
             return true
         }
-        val outcome = if (cookies.isEmpty()) "NEEDS_LOGIN" else "NEEDS_BROWSER"
-        log(offer, outcome, result.exceptionOrNull()?.message)
+        val error = result.exceptionOrNull()
+        log(offer, if (error is GogLoginRequiredException) "NEEDS_LOGIN" else "NEEDS_BROWSER", error?.message)
         return false
     }
 

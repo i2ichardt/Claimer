@@ -1,6 +1,9 @@
 package com.example.freegamesclaimer.data
 
 import android.util.Xml
+import com.example.freegamesclaimer.store.GOG_GIVEAWAY_ID_PREFIX
+import com.example.freegamesclaimer.store.GOG_HOME
+import com.example.freegamesclaimer.store.parseGogGiveaway
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
@@ -33,6 +36,7 @@ class DiscoveryServiceImpl : DiscoveryService {
         }
         if ("gog" in enabled) {
             onProgress("Querying GOG for free offers...")
+            offers += fetchGogGiveaway()
             offers += fetchGogFree()
         }
         if ("prime" in enabled) {
@@ -60,6 +64,8 @@ class DiscoveryServiceImpl : DiscoveryService {
                     ) && com.example.freegamesclaimer.store.isOfficialStoreUrl(offer.url)
             }
             .distinctBy { "${it.store}:${it.id}" }
+            // The same giveaway often appears in both the store's own feed and GamerPower.
+            .distinctBy { it.url.lowercase() }
     }
 
     suspend fun searchSales(): List<FreeOffer> = searchSales {}
@@ -280,6 +286,24 @@ class DiscoveryServiceImpl : DiscoveryService {
         } catch (_: Exception) {
             emptyList()
         }
+    }
+
+    /** The homepage banner giveaway is not in GOG's catalog feed, where it keeps its normal price. */
+    private fun fetchGogGiveaway(): List<FreeOffer> = try {
+        listOfNotNull(parseGogGiveaway(httpGet(GOG_HOME))?.let { giveaway ->
+            FreeOffer(
+                id = GOG_GIVEAWAY_ID_PREFIX + giveaway.slug,
+                title = giveaway.title,
+                store = "gog",
+                url = giveaway.url,
+                expiresAt = giveaway.endsAt,
+                free = true,
+                discountPercent = 100,
+                priceLabel = "Free"
+            )
+        })
+    } catch (_: Exception) {
+        emptyList()
     }
 
     private fun fetchGogFree(): List<FreeOffer> {

@@ -3,49 +3,57 @@ package com.example.freegamesclaimer.store
 import com.example.freegamesclaimer.data.FreeOffer
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import java.net.HttpURLConnection
-import java.net.URL
+import org.json.JSONObject
+
+class GogLoginRequiredException : IllegalStateException("GOG session expired; sign in to GOG again")
 
 /**
- * GOG giveaway claiming is tied to a specific product/session flow.
- * The old generic /giveaway/claim GET could return HTTP 200 without claiming anything.
- * Until a supported, verifiable product-specific endpoint is available, use the
- * official product page in the browser and never record an HTTP response as ownership.
+ * Claims the GOG homepage giveaway the way GOG's own "Add to library" button does:
+ * POST /giveaway/claim, then GET /giveaway/status. An HTTP success from any other page
+ * proves nothing, so a claim only counts when GOG reports isClaimed = true.
+ *
+ * Pressing that button also accepts marketing emails from GOG and its partners, so callers
+ * must check the user's setting first.
  */
-class GogClaimer {
+class GogClaimer(private val http: StoreHttp = UrlConnectionHttp) {
+
     suspend fun claim(offer: FreeOffer, cookies: Map<String, String>): Result<String> = withContext(Dispatchers.IO) {
-        if (cookies.isEmpty()) {
-            return@withContext Result.failure(IllegalStateException("GOG session missing"))
-        }
-        try {
-            val cookieHeader = cookies.entries.joinToString("; ") { "${it.key}=${it.value}" }
-            
-            // 1. Try hitting the general giveaway claim endpoint (for active giveaways like Dead Age 2)
-            val gwConn = URL("https://www.gog.com/giveaway/claim").openConnection() as HttpURLConnection
-            gwConn.requestMethod = "GET"
-            gwConn.setRequestProperty("Cookie", cookieHeader)
-            gwConn.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 14) FreeGamesClaimer/0.1.1")
-            gwConn.setRequestProperty("Accept", "application/json,text/html,*/*")
-            gwConn.connectTimeout = 10000
-            gwConn.readTimeout = 10000
-            if (gwConn.responseCode in 200..299) {
-                return@withContext Result.success("Claimed giveaway successfully")
+        runCatching {
+            if (cookies.isEmpty()) throw GogLoginRequiredException()
+            val cookie = cookies.toHeader()
+
+            val home = http.send("GET", GOG_HOME)
+            check(home.code in 200..299) { "GOG homepage returned HTTP ${home.code}" }
+            val giveaway = parseGogGiveaway(home.body)
+                ?: error("GOG has no homepage giveaway right now")
+            check(giveaway.slug == gogSlug(offer.url)) {
+                "GOG's current giveaway is ${giveaway.title}, not ${offer.title}"
             }
 
-            // 2. Try visiting the product/offer URL directly with cookies (GOG stores often grant ownership on authenticated page visit)
-            val pageConn = URL(offer.url).openConnection() as HttpURLConnection
-            pageConn.requestMethod = "GET"
-            pageConn.setRequestProperty("Cookie", cookieHeader)
-            pageConn.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 14) FreeGamesClaimer/0.1.1")
-            pageConn.connectTimeout = 10000
-            pageConn.readTimeout = 10000
-            if (pageConn.responseCode in 200..299) {
-                return@withContext Result.success("Claimed free offer via store page")
-            }
+            if (isClaimed(cookie)) return@runCatching "${giveaway.title} was already claimed on GOG"
 
-            Result.failure(IllegalStateException("GOG automated claim returned HTTP ${pageConn.responseCode}"))
-        } catch (e: Exception) {
-            Result.failure(e)
+            val headers = mutableMapOf("Cookie" to cookie, "Content-Type" to "application/json")
+            accessToken(cookie)?.let { headers["Authorization"] = "Bearer $it" }
+            val claim = http.send("POST", "https://www.gog.com/giveaway/claim", headers, "{}")
+            if (claim.code == 401 || claim.code == 403) throw GogLoginRequiredException()
+            // 409 means "Already claimed"; the status check below decides either way.
+            check(claim.code in 200..299 || claim.code == 409) { "GOG claim failed (HTTP ${claim.code})" }
+
+            check(isClaimed(cookie)) { "GOG did not confirm the claim" }
+            "GOG confirmed ${giveaway.title} was claimed"
         }
     }
+
+    private fun isClaimed(cookie: String): Boolean {
+        val status = http.send("GET", "https://www.gog.com/giveaway/status", mapOf("Cookie" to cookie))
+        if (status.code == 401 || status.code == 403) throw GogLoginRequiredException()
+        check(status.code in 200..299) { "GOG claim status returned HTTP ${status.code}" }
+        return JSONObject(status.body).optBoolean("isClaimed", false)
+    }
+
+    /** GOG's page sends this short-lived token with the claim. It is used once and never stored. */
+    private fun accessToken(cookie: String): String? = runCatching {
+        val account = http.send("GET", "https://menu.gog.com/v1/account/basic", mapOf("Cookie" to cookie))
+        JSONObject(account.body).optString("accessToken").ifBlank { null }
+    }.getOrNull()
 }
