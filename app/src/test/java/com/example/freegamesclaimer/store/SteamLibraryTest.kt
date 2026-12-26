@@ -1,5 +1,6 @@
 package com.example.freegamesclaimer.store
 
+import com.example.freegamesclaimer.data.FreeOffer
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
@@ -30,4 +31,15 @@ class SteamLibraryTest {
     @Test fun expiredSessionAsksForLoginOnDlc() = assertEquals(SteamEligibility.SignedOut, check("378648"))
 
     @Test fun unknownAppsKeepTheOldBehaviour() = assertEquals(SteamEligibility.Claimable, check("999", 10))
+
+    private fun describe(appId: String, vararg owned: Int) = SteamLibrary(mapOf("sessionid" to "x"), steam(*owned))
+        .describe(FreeOffer("steam-$appId", "Offer", "steam", "https://store.steampowered.com/app/$appId/", free = true))
+        .let { it.dlcFor to it.missingBaseGame }
+
+    @Test fun offersListShowsDlcAndEligibility() {
+        assertEquals("The Witcher 3" to true, describe("378648", 10))
+        assertEquals("The Witcher 3" to false, describe("378648", 292030))
+        assertEquals("The Witcher 3" to false, describe("378648"))
+        assertEquals(null to false, describe("292030", 10))
+    }
 }

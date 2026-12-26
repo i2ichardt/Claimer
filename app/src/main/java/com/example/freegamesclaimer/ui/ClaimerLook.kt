@@ -15,7 +15,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
@@ -219,7 +218,7 @@ internal fun GameArt(url: String?, title: String, modifier: Modifier = Modifier)
 }
 
 @Composable
-internal fun SaleRow(offer: FreeOffer, owned: Boolean, onClick: () -> Unit) {
+internal fun SaleRow(offer: FreeOffer, owned: Boolean, ineligible: Boolean, onClick: () -> Unit) {
     val sale = dollars(if (offer.free) "0" else offer.priceLabel)
     val normal = offer.worthUsd
     val showNormal = normal != null && (sale == null || normal > sale + 0.05)
@@ -242,14 +241,35 @@ internal fun SaleRow(offer: FreeOffer, owned: Boolean, onClick: () -> Unit) {
         Spacer(Modifier.width(10.dp))
         Column(Modifier.weight(1f)) {
             Text(offer.title, color = Color.White, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 StoreChip(offer.store)
+                if (offer.dlcFor != null) {
+                    Text(
+                        "DLC",
+                        color = Color(0xFFFDE68A),
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(Color(0x40D97706))
+                            .padding(horizontal = 6.dp, vertical = 2.dp)
+                    )
+                }
+            }
+            if (offer.dlcFor != null) {
+                Text(
+                    if (offer.missingBaseGame) "You don't own ${offer.dlcFor}" else "For ${offer.dlcFor}",
+                    color = Muted,
+                    fontSize = 11.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
             }
         }
-        if (owned) {
+        if (ineligible || owned) {
             Text(
-                "Owned",
-                color = Color(0xFFCBD5E1),
+                if (ineligible) "Not eligible" else "Owned",
+                color = if (ineligible) Color(0xFFFCA5A5) else Color(0xFFCBD5E1),
                 fontWeight = FontWeight.Bold,
                 fontSize = 12.sp,
                 modifier = Modifier
@@ -280,10 +300,7 @@ internal fun SaleRow(offer: FreeOffer, owned: Boolean, onClick: () -> Unit) {
                             .padding(horizontal = 5.dp, vertical = 2.dp)
                     )
                 }
-                Column(
-                    horizontalAlignment = Alignment.End,
-                    modifier = Modifier.widthIn(min = 92.dp)
-                ) {
+                Column(horizontalAlignment = Alignment.End) {
                     if (showNormal) {
                         Text(
                             "$" + "%.2f".format(normal),

@@ -1,5 +1,6 @@
 package com.example.freegamesclaimer.store
 
+import com.example.freegamesclaimer.data.FreeOffer
 import org.json.JSONObject
 
 sealed interface SteamEligibility {
@@ -24,23 +25,41 @@ class SteamLibrary(private val cookies: Map<String, String>, private val http: S
         }.getOrDefault(emptySet())
     }
 
+    private val baseGames = mutableMapOf<String, BaseGame?>()
+
     fun check(appId: String): SteamEligibility {
         if (appId in ownedApps) return SteamEligibility.AlreadyOwned
         val base = baseGameOf(appId) ?: return SteamEligibility.Claimable
         return when {
             ownedApps.isEmpty() -> SteamEligibility.SignedOut
-            base.first in ownedApps -> SteamEligibility.Claimable
-            else -> SteamEligibility.NeedsBaseGame(base.second)
+            base.appId in ownedApps -> SteamEligibility.Claimable
+            else -> SteamEligibility.NeedsBaseGame(base.name)
         }
     }
 
-    /** App id and name of the game a DLC belongs to, or null when the app is not DLC. */
-    private fun baseGameOf(appId: String): Pair<String, String>? = runCatching {
+    /** Adds what the Offers list shows for DLC. Other offers come back unchanged. */
+    fun describe(offer: FreeOffer): FreeOffer {
+        val appId = steamAppId(offer.url) ?: return offer
+        val base = baseGameOf(appId) ?: return offer
+        return offer.copy(dlcFor = base.name, missingBaseGame = check(appId) is SteamEligibility.NeedsBaseGame)
+    }
+
+    private data class BaseGame(val appId: String, val name: String)
+
+    /** The game a DLC belongs to, or null when the app is not DLC. */
+    private fun baseGameOf(appId: String): BaseGame? {
+        // containsKey, because "not DLC" is remembered as null.
+        if (!baseGames.containsKey(appId)) baseGames[appId] = lookUpBaseGame(appId)
+        return baseGames[appId]
+    }
+
+    private fun lookUpBaseGame(appId: String): BaseGame? = runCatching {
         val body = http.send("GET", "https://store.steampowered.com/api/appdetails?appids=$appId&filters=basic&cc=us&l=en").body
         val data = JSONObject(body).getJSONObject(appId).getJSONObject("data")
         if (data.optString("type") != "dlc") return null
         val game = data.optJSONObject("fullgame")
-        val name = game?.optString("name").orEmpty().ifBlank { "its base game" }
-        game?.optString("appid").orEmpty() to name
+        BaseGame(game?.optString("appid").orEmpty(), game?.optString("name").orEmpty().ifBlank { "its base game" })
     }.getOrNull()
 }
+
+fun steamAppId(url: String): String? = Regex("/app/(\\d+)").find(url)?.groupValues?.get(1)

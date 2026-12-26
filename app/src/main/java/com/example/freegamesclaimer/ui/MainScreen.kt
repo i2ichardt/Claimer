@@ -388,6 +388,8 @@ private fun OffersTab(
     val free = offers.filter(::matches)
     val minSalesPct = if (isInspectionMode) 0 else AppGraph.repo.salesMinDiscountPercent()
     val deals = sales.filter(::matches).filter { (it.discountPercent ?: 0) >= minSalesPct || it.free }
+    fun isIneligible(offer: FreeOffer) = offer.missingBaseGame ||
+        !isInspectionMode && AppGraph.repo.isIneligible(offer.id, offer.title, offer.store, offer.url)
     fun isOwned(offer: FreeOffer) = !isInspectionMode && AppGraph.repo.alreadyClaimed(offer.id, offer.title, offer.store, offer.url)
 
     LazyColumn(Modifier.fillMaxSize().padding(horizontal = 16.dp), contentPadding = PaddingValues(bottom = 24.dp)) {
@@ -452,7 +454,7 @@ private fun OffersTab(
         }
         if (free.isNotEmpty()) {
             itemsIndexed(free, key = { _, offer -> "free-${offer.store}-${offer.id}" }) { _, offer ->
-                SaleRow(offer, isOwned(offer)) {
+                SaleRow(offer, isOwned(offer), isIneligible(offer)) {
                     onOpen(PendingAction(offer.store, offer.title, offer.url, offer.id))
                 }
             }
@@ -469,7 +471,7 @@ private fun OffersTab(
                 SectionTitle("Sales", badge = deals.size.toString(), trailing = "Live Deals")
             }
             itemsIndexed(deals, key = { index, offer -> "sale-$index-${offer.id}" }) { _, offer ->
-                SaleRow(offer, isOwned(offer)) {
+                SaleRow(offer, isOwned(offer), isIneligible(offer)) {
                     onOpen(PendingAction(offer.store, offer.title, offer.url, offer.id))
                 }
             }

@@ -1,52 +1,61 @@
 name: Publish release APK
 
-# Publishes dist/claimer-<versionName>-release.apk as v<versionName>, once.
-# A push to main without that file, or for a version already released, publishes nothing.
+# Builds, signs and publishes v<versionName> once. To release, raise versionName in
+# app/build.gradle.kts and update RELEASE_NOTES.md. Publishes nothing without the signing secrets.
 on:
   push:
     branches: [ main ]
   workflow_dispatch:
 
+concurrency: release
+
 jobs:
   release:
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     permissions:
       contents: write
-    env:
-      GH_TOKEN: ${{ github.token }}
-      # Certificate of releases since 0.1.12. Phones refuse an update signed with any other key.
-      SIGNER_PREFIX: 62051b8fd550288b
     steps:
       - uses: actions/checkout@v4
 
-      - name: Find an unreleased APK
-        id: find
+      - name: Decide whether to release
+        id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HAS_KEY: ${{ secrets.SIGNING_KEY_BASE64 != '' && secrets.SIGNING_KEY_PASSWORD != '' }}
         run: |
           version=$(sed -nE 's/^ *versionName = "([^"]+)".*/\1/p' app/build.gradle.kts)
-          apk="dist/claimer-$version-release.apk"
           echo "version=$version" >> "$GITHUB_OUTPUT"
-          echo "apk=$apk" >> "$GITHUB_OUTPUT"
-          if [ ! -f "$apk" ]; then
-            echo "::notice::$apk is not in the repository, so nothing is published."
-          elif gh release view "v$version" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+          if gh release view "v$version" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             echo "::notice::v$version is already released."
+          elif [ "$HAS_KEY" != "true" ]; then
+            echo "::notice::The signing secrets are not set, so nothing is published."
           else
             echo "publish=true" >> "$GITHUB_OUTPUT"
           fi
 
-      - name: Check the signing key
-        if: steps.find.outputs.publish == 'true'
-        run: |
-          signer=$(ls -d "$ANDROID_HOME"/build-tools/*/ | sort -V | tail -1)apksigner
-          "$signer" verify --print-certs "${{ steps.find.outputs.apk }}" | tee certs.txt
-          grep -qi "SHA-256 digest: $SIGNER_PREFIX" certs.txt || {
-            echo "::error::This APK is signed with a different key, so phones would refuse the update."
-            exit 1
-          }
+      - uses: actions/setup-java@v4
+        if: steps.plan.outputs.publish == 'true'
+        with:
+          distribution: temurin
+          java-version: '21'
 
-      - name: Publish GitHub release
-        if: steps.find.outputs.publish == 'true'
+      - name: Test and build
+        if: steps.plan.outputs.publish == 'true'
+        run: bash ./gradlew testDebugUnitTest assembleRelease --stacktrace
+
+      - name: Sign
+        if: steps.plan.outputs.publish == 'true'
+        env:
+          SIGNING_KEY_BASE64: ${{ secrets.SIGNING_KEY_BASE64 }}
+          SIGNING_KEY_PASSWORD: ${{ secrets.SIGNING_KEY_PASSWORD }}
+        run: bash tools/sign-release.sh app/build/outputs/apk/release/app-release.apk "claimer-${{ steps.plan.outputs.version }}-release.apk"
+
+      - name: Publish
+        if: steps.plan.outputs.publish == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.plan.outputs.version }}
         run: |
-          gh release create "v${{ steps.find.outputs.version }}" "${{ steps.find.outputs.apk }}" \
-            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
-            --title "Claimer ${{ steps.find.outputs.version }}" --generate-notes
+          gh release create "v$VERSION" "claimer-$VERSION-release.apk" --repo "$GITHUB_REPOSITORY" \
+            --target "$GITHUB_SHA" --title "Claimer $VERSION" --notes-file RELEASE_NOTES.md
