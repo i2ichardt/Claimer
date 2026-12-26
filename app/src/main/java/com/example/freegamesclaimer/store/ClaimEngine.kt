@@ -28,7 +28,8 @@ class ClaimEngine(
     private val vault: SecureVault,
     private val discovery: DiscoveryServiceImpl = DiscoveryServiceImpl(),
     private val gog: GogClaimer = GogClaimer(),
-    private val steam: SteamClaimer = SteamClaimer()
+    private val steam: SteamClaimer = SteamClaimer(),
+    private val epic: BackgroundEpicClaimer = BackgroundEpicClaimer()
 ) {
     private val runMutex = Mutex()
 
@@ -93,9 +94,11 @@ class ClaimEngine(
                     }
                 }
                 "epic" -> {
-                    escalated++
-                    log(offer, "NEEDS_BROWSER", "Complete the free checkout in the official Epic Games Store page")
-                    escalations.add(PendingAction("epic", offer.title, offer.url, offer.id))
+                    onProgress("Claiming ${offer.title} on Epic...")
+                    if (claimEpic(context, offer)) claimed++ else {
+                        escalated++
+                        escalations.add(PendingAction("epic", offer.title, offer.url, offer.id))
+                    }
                 }
                 "prime" -> {
                     escalated++
@@ -111,6 +114,22 @@ class ClaimEngine(
         repo.savePending(pending)
         if (pending.isNotEmpty() && repo.notifyFreeTapEnabled()) ClaimNotifier.postNeedsYou(context, pending.size)
         ClaimRunSummary(offers.size, claimed, escalated, skipped, pending.firstOrNull())
+    }
+
+    private suspend fun claimEpic(context: Context, offer: FreeOffer): Boolean {
+        val step = runCatching { epic.claim(context, offer.url) }.getOrElse {
+            if (it is kotlinx.coroutines.CancellationException) throw it
+            ClaimStep("WAITING", it.message ?: "browser failed")
+        }
+        val (outcome, detail) = when (step.state) {
+            "OWNED" -> "CLAIMED" to "Epic shows the game in your library"
+            "LOGIN" -> "NEEDS_LOGIN" to "Sign in to Epic again"
+            "CAPTCHA" -> "NEEDS_BROWSER" to "Epic asked for a captcha"
+            "PAID" -> "NEEDS_BROWSER" to "Stopped: ${step.detail}"
+            else -> "NEEDS_BROWSER" to "Epic claim did not finish (${step.detail})"
+        }
+        log(offer, outcome, detail)
+        return outcome == "CLAIMED"
     }
 
     /** The WebView keeps refreshing its cookies, so prefer them over the copy saved at sign-in. */

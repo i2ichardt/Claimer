@@ -284,6 +284,10 @@ fun MainScreen() {
                                 Intent(context, EscalationActivity::class.java).apply {
                                     putExtra(EscalationActivity.EXTRA_STORE, entry.store)
                                     putExtra(EscalationActivity.EXTRA_URL, url)
+                                    putExtra(EscalationActivity.EXTRA_TITLE, entry.title)
+                                    if (entry.outcome != "CLAIMED") {
+                                        putStringArrayListExtra(EscalationActivity.EXTRA_IDS, arrayListOf(entry.offerId))
+                                    }
                                 }
                             )
                         }
