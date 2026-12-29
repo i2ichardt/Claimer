@@ -43,10 +43,7 @@ class DiscoveryServiceImpl : DiscoveryService {
             onProgress("Querying Prime Gaming...")
             val primeOffers = fetchPrimeOffers()
             offers += if (filterPrime && !hasEpicOrSteam) {
-                primeOffers.filter { offer ->
-                    val t = offer.title.lowercase()
-                    !t.contains("epic") && !t.contains("steam") && !t.contains("ea") && !t.contains("ubisoft")
-                }
+                primeOffers.filter { offer -> !needsLinkedStore(offer.title) }
             } else {
                 primeOffers
             }
@@ -55,7 +52,8 @@ class DiscoveryServiceImpl : DiscoveryService {
         offers += fetchGamerPowerOffers()
         offers
             .filter { offer ->
-                offer.free && (
+                offer.store in enabled &&
+                    offer.free && (
                     offer.url.contains("store.epicgames.com") ||
                         offer.url.startsWith("https://store.steampowered.com/app/") ||
                         offer.url.contains("gog.com/en/game/") ||
@@ -167,6 +165,10 @@ class DiscoveryServiceImpl : DiscoveryService {
         } catch (_: Exception) {
             emptyList()
         }
+    }
+
+    private fun needsLinkedStore(title: String): Boolean {
+        return Regex("""\b(epic|steam|ubisoft|origin)\b""", RegexOption.IGNORE_CASE).containsMatchIn(title)
     }
 
     private fun fetchEpicPromotions(): List<FreeOffer> {

@@ -64,7 +64,7 @@ class ClaimEngine(
         return sales
     }
 
-    suspend fun run(context: Context, onProgress: (String) -> Unit = {}): ClaimRunSummary = runMutex.withLock {
+    suspend fun run(context: Context, notify: Boolean = true, onProgress: (String) -> Unit = {}): ClaimRunSummary = runMutex.withLock {
         val steamLibrary = SteamLibrary(steamCookies())
         val offers = discoverOnly(steamLibrary, onProgress)
         // Android stops background work after 10 minutes and one Epic claim can take three.
@@ -84,7 +84,9 @@ class ClaimEngine(
                 else -> vault.hasSession(offer.store)
             }
             if (!hasAccount) {
-                skipped++
+                log(offer, "NEEDS_LOGIN", "Sign in on the Logins tab to claim this")
+                escalated++
+                escalations.add(PendingAction(offer.store, offer.title, offer.url, offer.id))
                 continue
             }
             when (offer.store) {
@@ -121,7 +123,7 @@ class ClaimEngine(
 
         val pending = escalations.distinctBy { "${it.store}:${it.offerId.ifBlank { it.url }}" }
         repo.savePending(pending)
-        if (pending.isNotEmpty() && repo.notifyFreeTapEnabled()) ClaimNotifier.postNeedsYou(context, pending.size)
+        if (notify && pending.isNotEmpty() && repo.notifyFreeTapEnabled()) ClaimNotifier.postNeedsYou(context, pending.size)
         ClaimRunSummary(offers.size, claimed, escalated, skipped, pending.firstOrNull())
     }
 

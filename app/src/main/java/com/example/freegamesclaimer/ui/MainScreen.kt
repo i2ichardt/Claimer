@@ -14,6 +14,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -33,12 +34,17 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TimePicker
+import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -155,6 +161,14 @@ fun MainScreen() {
     ) { padding ->
         Column(Modifier.fillMaxSize().padding(padding)) {
             if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+            if (tab != 0 && status.isNotBlank()) {
+                Text(
+                    status,
+                    color = Color(0xFF67E8F9),
+                    fontSize = 12.sp,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)
+                )
+            }
             Box(Modifier.weight(1f).fillMaxWidth()) {
             when (tab) {
                 0 -> OffersTab(
@@ -222,7 +236,7 @@ fun MainScreen() {
                                     next == null -> "Claimed ${summary.claimed}. Nothing else is free right now."
                                     !AppGraph.vault.hasSession(next.store) && next.store in setOf("gog", "epic") ->
                                         "Sign in to ${ClaimNotifier.storeLabel(next.store)}, then claim again."
-                                    else -> "Claiming ${actions.size} free game(s)."
+                                    else -> "Opening ${ClaimNotifier.storeLabel(next.store)} to finish ${actions.size} claim(s)."
                                 }
                                 if (next != null && (AppGraph.vault.hasSession(next.store) || next.store in setOf("steam", "prime"))) {
                                     escalationLauncher.launch(
@@ -321,6 +335,7 @@ fun MainScreen() {
                 )
                 else -> SettingsTab(
                     busy = busy,
+                    onStatus = { status = it },
                     onUpdate = {
                         scope.launch {
                             busy = true
@@ -384,10 +399,12 @@ private fun OffersTab(
     var storeFilter by remember { mutableStateOf("all") }
     fun matches(offer: FreeOffer) =
         (storeFilter == "all" || offer.store == storeFilter) &&
-            (query.isBlank() || offer.title.contains(query, true))
+            (query.isBlank() || offer.title.contains(query, true)) &&
+            (isInspectionMode || offer.store in AppGraph.repo.enabledStores())
     val free = offers.filter(::matches)
     val minSalesPct = if (isInspectionMode) 0 else AppGraph.repo.salesMinDiscountPercent()
-    val deals = sales.filter(::matches).filter { (it.discountPercent ?: 0) >= minSalesPct || it.free }
+    val listed = sales.filter(::matches)
+    val deals = listed.filter { (it.discountPercent ?: 0) >= minSalesPct || it.free }
     fun isIneligible(offer: FreeOffer) = offer.missingBaseGame ||
         !isInspectionMode && AppGraph.repo.isIneligible(offer.id, offer.title, offer.store, offer.url)
     fun isOwned(offer: FreeOffer) = !isInspectionMode && AppGraph.repo.alreadyClaimed(offer.id, offer.title, offer.store, offer.url)
@@ -408,9 +425,9 @@ private fun OffersTab(
                 Text(status, color = Color(0xFF67E8F9), fontSize = 12.sp)
                 Spacer(Modifier.height(14.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    GradientButton("Find free", listOf(Color(0xFF7C3AED), Color(0xFF4F46E5)), Modifier.weight(1f), !busy, onDiscover)
-                    GradientButton("Search sales", listOf(Color(0xFF2563EB), Color(0xFF0D9488)), Modifier.weight(1f), !busy, onSearchSales)
-                    GradientButton("Claim now", listOf(Mint, Color(0xFF22D3EE)), Modifier.weight(1f), !busy, onClaim, Color(0xFF042F2E))
+                    GradientButton("Refresh free", listOf(Color(0xFF7C3AED), Color(0xFF4F46E5)), Modifier.weight(1f), !busy, onDiscover)
+                    GradientButton("Find sales", listOf(Color(0xFF2563EB), Color(0xFF0D9488)), Modifier.weight(1f), !busy, onSearchSales)
+                    GradientButton("Claim all", listOf(Mint, Color(0xFF22D3EE)), Modifier.weight(1f), !busy, onClaim, Color(0xFF042F2E))
                 }
             }
             Spacer(Modifier.height(12.dp))
@@ -430,8 +447,11 @@ private fun OffersTab(
                 )
             )
             Spacer(Modifier.height(8.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf("all" to "All Stores", "epic" to "Epic Games", "steam" to "Steam", "gog" to "GOG", "prime" to "Prime").forEach { (id, label) ->
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.horizontalScroll(rememberScrollState())
+            ) {
+                listOf("all" to "All", "epic" to "Epic", "steam" to "Steam", "gog" to "GOG", "prime" to "Prime").forEach { (id, label) ->
                     val on = storeFilter == id
                     Text(
                         label,
@@ -460,7 +480,7 @@ private fun OffersTab(
             }
         } else {
             item {
-                Text("No free games yet. Tap 'Find free' to check official stores.", color = Muted, fontSize = 13.sp)
+                Text("No free games yet. Tap Refresh free to check the official stores.", color = Muted, fontSize = 13.sp)
             }
         }
 
@@ -474,6 +494,12 @@ private fun OffersTab(
                 SaleRow(offer, isOwned(offer), isIneligible(offer)) {
                     onOpen(PendingAction(offer.store, offer.title, offer.url, offer.id))
                 }
+            }
+        } else if (listed.isNotEmpty()) {
+            item {
+                Spacer(Modifier.height(8.dp))
+                SectionTitle("Sales")
+                Text("No deals at $minSalesPct% or more. Lower Sales Visible Minimum in Settings.", color = Muted, fontSize = 13.sp)
             }
         }
     }
@@ -504,9 +530,12 @@ private fun StoresTab(
                     .padding(16.dp)
             ) {
                 Text("Logins", color = Color.White, fontWeight = FontWeight.Black, fontSize = 26.sp)
-                Text("Link accounts locally to auto-claim weekly giveaways. Credentials never leave your phone.", color = Color(0xFFCBD5E1), fontSize = 13.sp)
+                Text("Link accounts locally. Credentials never leave your phone.", color = Color(0xFFCBD5E1), fontSize = 13.sp)
             }
             Spacer(Modifier.height(8.dp))
+            Text("Background check", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+            Text("Also looks for free games every few hours. The daily alert time is in Settings.", color = Muted, fontSize = 12.sp)
+            Spacer(Modifier.height(6.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 listOf(6L, 12L, 24L).forEach { hours ->
                     Text(
@@ -544,7 +573,7 @@ private fun StoresTab(
                     Text(if (on) "Linked on this phone" else "Tap to link locally", color = Muted, fontSize = 12.sp)
                 }
                 Text(
-                    if (on) "Connected" else "Connect",
+                    if (on) "Disconnect" else "Connect",
                     color = if (on) Mint else Color.White,
                     fontWeight = FontWeight.Bold,
                     fontSize = 12.sp,
@@ -559,8 +588,14 @@ private fun StoresTab(
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun SettingsTab(busy: Boolean, onUpdate: () -> Unit, onCopyLog: () -> Unit) {
+private fun SettingsTab(
+    busy: Boolean,
+    onUpdate: () -> Unit,
+    onCopyLog: () -> Unit,
+    onStatus: (String) -> Unit
+) {
     val isInspectionMode = LocalInspectionMode.current
     val context = LocalContext.current
     var autoClaim by remember { mutableStateOf(!isInspectionMode && AppGraph.repo.autoClaimEnabled()) }
@@ -575,6 +610,12 @@ private fun SettingsTab(busy: Boolean, onUpdate: () -> Unit, onCopyLog: () -> Un
     var salesMinDiscount by remember { mutableStateOf(if (isInspectionMode) 0 else AppGraph.repo.salesMinDiscountPercent()) }
     var notifySalesDiscount by remember { mutableStateOf(if (isInspectionMode) 50 else AppGraph.repo.notifySalesMinDiscountPercent()) }
     var enabledStores by remember { mutableStateOf(if (isInspectionMode) setOf("epic", "steam", "gog", "prime") else AppGraph.repo.enabledStores()) }
+    var dailyNotify by remember { mutableStateOf(isInspectionMode || AppGraph.repo.dailyNotifyEnabled()) }
+    var notifyHour by remember { mutableIntStateOf(if (isInspectionMode) 9 else AppGraph.repo.notifyHour()) }
+    var notifyMinute by remember { mutableIntStateOf(if (isInspectionMode) 0 else AppGraph.repo.notifyMinute()) }
+    var pickTime by remember { mutableStateOf(false) }
+    val notificationsOn = Build.VERSION.SDK_INT < 33 ||
+        ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
 
     LazyColumn(Modifier.fillMaxSize().padding(horizontal = 16.dp), contentPadding = PaddingValues(bottom = 24.dp)) {
         item {
@@ -593,6 +634,67 @@ private fun SettingsTab(busy: Boolean, onUpdate: () -> Unit, onCopyLog: () -> Un
         }
 
         item {
+            Text("Notifications", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+            if (!notificationsOn && !isInspectionMode) {
+                Text(
+                    "Notifications are off. Open system settings",
+                    color = Color(0xFF67E8F9),
+                    fontSize = 12.sp,
+                    modifier = Modifier.clickable {
+                        context.startActivity(
+                            Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
+                                putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, context.packageName)
+                                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                            }
+                        )
+                    }.padding(vertical = 4.dp)
+                )
+            }
+            SettingRow(
+                "Daily alert",
+                "Checks the stores and sends one notification at the time you pick. The phone may deliver it a few minutes late while asleep.",
+                dailyNotify
+            ) {
+                dailyNotify = it
+                if (!isInspectionMode) {
+                    AppGraph.repo.setDailyNotifyEnabled(it)
+                    WorkScheduler.scheduleDaily(context)
+                    onStatus(if (it) "Daily alert at ${clockLabel(notifyHour, notifyMinute)}" else "Daily alert off. Background checks still run.")
+                }
+            }
+            Text(
+                clockLabel(notifyHour, notifyMinute),
+                color = if (dailyNotify) Color.White else Muted,
+                fontWeight = FontWeight.Black,
+                fontSize = 28.sp,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(CardInk)
+                    .clickable(enabled = dailyNotify) { pickTime = true }
+                    .padding(horizontal = 16.dp, vertical = 8.dp)
+            )
+            if (pickTime) {
+                val picker = rememberTimePickerState(notifyHour, notifyMinute, false)
+                AlertDialog(
+                    onDismissRequest = { pickTime = false },
+                    confirmButton = {
+                        TextButton(onClick = {
+                            notifyHour = picker.hour
+                            notifyMinute = picker.minute
+                            pickTime = false
+                            if (!isInspectionMode) {
+                                AppGraph.repo.setNotifyTime(picker.hour, picker.minute)
+                                WorkScheduler.scheduleDaily(context)
+                                onStatus("Daily alert at ${clockLabel(picker.hour, picker.minute)}")
+                            }
+                        }) { Text("Save") }
+                    },
+                    dismissButton = { TextButton(onClick = { pickTime = false }) { Text("Cancel") } },
+                    title = { Text("Notification time") },
+                    text = { TimePicker(picker) }
+                )
+            }
+            Spacer(Modifier.height(14.dp))
             Text("Active Game Stores", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 16.sp, modifier = Modifier.padding(vertical = 4.dp))
             Text("Select stores to show in lists and query when finding games", color = Muted, fontSize = 12.sp)
             Spacer(Modifier.height(6.dp))
@@ -611,7 +713,9 @@ private fun SettingsTab(busy: Boolean, onUpdate: () -> Unit, onCopyLog: () -> Un
                                 val updated = if (on) enabledStores - id else enabledStores + id
                                 if (updated.isNotEmpty()) {
                                     enabledStores = updated
-                                    AppGraph.repo.setEnabledStores(updated)
+                                    if (!isInspectionMode) AppGraph.repo.setEnabledStores(updated)
+                                } else {
+                                    onStatus("Keep at least one store on")
                                 }
                             }
                             .padding(horizontal = 14.dp, vertical = 8.dp)
@@ -622,19 +726,20 @@ private fun SettingsTab(busy: Boolean, onUpdate: () -> Unit, onCopyLog: () -> Un
         }
 
         item {
-            SettingRow("Auto-claim Epic Giveaways", "Automatically claim 100% off games every Thursday", autoClaim) {
+            SettingRow("Run claims on the schedule", "Claims free games during the background check and the daily alert. Epic's free games usually change on Thursday.", autoClaim) {
                 autoClaim = it
                 AppGraph.repo.setAutoClaimEnabled(it)
             }
-            SettingRow("Price Drop Alerts", "Notify when free giveaways and major store deals go live", priceAlerts) {
+            Text("What the daily alert includes", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 14.sp, modifier = Modifier.padding(top = 8.dp))
+            SettingRow("Price drop alerts", "Include deals at or above the discount below", priceAlerts) {
                 priceAlerts = it
                 AppGraph.repo.setPriceAlertsEnabled(it)
             }
-            SettingRow("Notify Free Games Needing Tap", "Notify when free games require you to complete a manual tap/claim", notifyFreeTap) {
+            SettingRow("Games that need a tap", "Include free games the app could not finish by itself", notifyFreeTap) {
                 notifyFreeTap = it
                 AppGraph.repo.setNotifyFreeTapEnabled(it)
             }
-            SettingRow("Auto-Claim Epic Games", "Each claim confirms you are over 18 and accepts the game's license agreement. Turn off to press the buttons yourself.", epicAutoAccept) {
+            SettingRow("Epic: auto-accept 18+ and license", "Each claim confirms you are over 18 and accepts the game's license. Turn off to press the buttons yourself.", epicAutoAccept) {
                 epicAutoAccept = it
                 AppGraph.repo.setEpicAutoAcceptEnabled(it)
             }
@@ -710,6 +815,14 @@ private fun SettingsTab(busy: Boolean, onUpdate: () -> Unit, onCopyLog: () -> Un
             Button(onClick = onCopyLog, modifier = Modifier.padding(vertical = 8.dp)) { Text("Copy error log") }
         }
     }
+}
+
+private fun clockLabel(hour: Int, minute: Int): String {
+    val calendar = java.util.Calendar.getInstance().apply {
+        set(java.util.Calendar.HOUR_OF_DAY, hour)
+        set(java.util.Calendar.MINUTE, minute)
+    }
+    return DateFormat.getTimeInstance(DateFormat.SHORT).format(calendar.time)
 }
 
 @Composable

@@ -382,6 +382,43 @@ class AppRepository(context: Context) {
         write("notify_free_tap.txt", enabled.toString())
     }
 
+    fun dailyNotifyEnabled(): Boolean = synchronized(lock) {
+        read("daily_notify.txt")?.toBooleanStrictOrNull() ?: true
+    }
+
+    fun setDailyNotifyEnabled(enabled: Boolean) = synchronized(lock) {
+        write("daily_notify.txt", enabled.toString())
+    }
+
+    fun notifyHour(): Int = synchronized(lock) {
+        read("notify_hour.txt")?.toIntOrNull()?.coerceIn(0, 23) ?: 9
+    }
+
+    fun notifyMinute(): Int = synchronized(lock) {
+        read("notify_minute.txt")?.toIntOrNull()?.coerceIn(0, 59) ?: 0
+    }
+
+    fun setNotifyTime(hour: Int, minute: Int) = synchronized(lock) {
+        write("notify_hour.txt", hour.coerceIn(0, 23).toString())
+        write("notify_minute.txt", minute.coerceIn(0, 59).toString())
+    }
+
+    fun addQuietClaims(count: Int) = synchronized(lock) {
+        if (count <= 0) return
+        val current = read("quiet_claims.txt")?.toIntOrNull() ?: 0
+        write("quiet_claims.txt", (current + count).toString())
+    }
+
+    fun quietClaims(): Int = synchronized(lock) {
+        read("quiet_claims.txt")?.toIntOrNull() ?: 0
+    }
+
+    fun takeQuietClaims(): Int = synchronized(lock) {
+        val current = read("quiet_claims.txt")?.toIntOrNull() ?: 0
+        write("quiet_claims.txt", "0")
+        current
+    }
+
     /** Claiming on Epic also confirms the person is over 18 and accepts each game's EULA. */
     fun epicAutoAcceptEnabled(): Boolean = synchronized(lock) {
         read("epic_auto_accept.txt")?.toBooleanStrictOrNull() ?: true

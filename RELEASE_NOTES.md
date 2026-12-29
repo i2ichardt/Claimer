@@ -1,7 +1,6 @@
-**Coming from 0.1.14 or older? Uninstall the old app first.** This version is signed with a new key, so it cannot install over the old one. Uninstalling erases sign-ins, claim history, settings and saved game keys, so copy any keys out of the Keys tab before you do it. Later versions will update normally.
+**Coming from 0.1.14 or older? Uninstall the old app first.** This line of builds is signed with a new key. 0.1.15 can update to this version normally.
 
-- Epic games and GOG giveaways are claimed in the background, without a tap.
-- A claim is recorded only when the store confirms it.
-- Epic and GOG auto-claiming accept each store's terms, and each has an off switch in Settings.
-- Steam DLC is skipped when you don't own the base game. The Offers list tags DLC and shows when you're not eligible.
-- Tighter price layout in the Offers list.
+- Choose the time of day for the free-games notification in Settings. The phone checks the stores then, and may deliver the alert a few minutes late while asleep.
+- Background checks stay quiet until that time, so the same games are not announced twice.
+- Offer buttons say what they do. A linked store says Disconnect instead of looking like a status badge.
+- Sales filters say when nothing matches the discount you picked.

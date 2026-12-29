@@ -48,7 +48,11 @@ object ClaimNotifier {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
         val titleText = if (count == 1) "Price drop alert!" else "$count game deals found!"
-        val bodyText = if (sampleTitle.isNotBlank()) "$sampleTitle and more are heavily discounted" else "Major game sales and giveaways are live"
+        val bodyText = when {
+            sampleTitle.isBlank() -> "Major game sales and giveaways are live"
+            count == 1 -> "$sampleTitle is heavily discounted"
+            else -> "$sampleTitle and more are heavily discounted"
+        }
         val notification = NotificationCompat.Builder(context, PRICE_ALERT_CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_stat_claim)
             .setContentTitle(titleText)
@@ -56,6 +60,7 @@ object ClaimNotifier {
             .setStyle(NotificationCompat.BigTextStyle().bigText(bodyText))
             .setPriority(NotificationCompat.PRIORITY_DEFAULT)
             .setAutoCancel(true)
+            .setOnlyAlertOnce(true)
             .setContentIntent(pending)
             .build()
         try {
@@ -86,10 +91,38 @@ object ClaimNotifier {
             )
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setAutoCancel(true)
+            .setOnlyAlertOnce(true)
             .setContentIntent(pending)
             .build()
         try {
             NotificationManagerCompat.from(context).notify(42, notification)
+        } catch (_: SecurityException) {
+        }
+    }
+
+    fun postDaily(context: Context, body: String) {
+        ensureChannel(context)
+        val open = Intent(context, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+        }
+        val pending = PendingIntent.getActivity(
+            context,
+            44,
+            open,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        val notification = NotificationCompat.Builder(context, CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_stat_claim)
+            .setContentTitle("Free games check")
+            .setContentText(body.lineSequence().firstOrNull().orEmpty())
+            .setStyle(NotificationCompat.BigTextStyle().bigText(body))
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setAutoCancel(true)
+            .setOnlyAlertOnce(true)
+            .setContentIntent(pending)
+            .build()
+        try {
+            NotificationManagerCompat.from(context).notify(44, notification)
         } catch (_: SecurityException) {
         }
     }
